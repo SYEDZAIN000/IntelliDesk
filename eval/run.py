@@ -12,7 +12,15 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
-from backend.agents.router import VALID_ROUTES, classify_query
+from backend.agents.router import (
+    HYBRID_KNN_K,
+    ROUTER_TRAIN_PATH,
+    VALID_ROUTES,
+    VALID_STRATEGIES,
+    EmbeddingRouterIndex,
+    classify_query_with_usage,
+    load_router_train_examples,
+)
 from backend.config import (
     CHUNK_OVERLAP,
     CHUNK_SIZE,
@@ -34,12 +42,14 @@ from backend.rag.retriever import (
 from eval.fixtures.generate_pdfs import SAMPLE_DOCUMENTS, generate_all_pdfs
 from eval.metrics import (
     build_confusion_matrix,
+    compute_deterministic_fact_match,
     compute_hit_at_k,
     generate_grounded_answer,
     judge_faithfulness,
     percentile,
     sample_balanced_questions,
     summarize_retrieval_hits,
+    wilson_interval,
 )
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -89,7 +99,7 @@ def _ensure_sample_pdfs(pdf_dir: Path = PDF_DIR) -> list[Path]:
 
 
 async def _release_ollama_model(ollama_url: str, model_name: str) -> None:
-    """Best-effort unload of an Ollama model (`keep_alive=0`) to free GPU VRAM."""
+    """Best-effort unload of an Ollama embedding model (`keep_alive=0`) to free VRAM."""
     if not model_name:
         return
     try:
@@ -97,6 +107,34 @@ async def _release_ollama_model(ollama_url: str, model_name: str) -> None:
             await client.post(
                 f"{ollama_url.rstrip('/')}/api/embed",
                 json={"model": model_name, "input": [], "keep_alive": 0},
+            )
+    except (httpx.HTTPError, ValueError):
+        return
+
+
+async def _release_ollama_chat_model(ollama_url: str, model_name: str) -> None:
+    """Best-effort unload of an Ollama chat model (`keep_alive=0`) to free VRAM."""
+    if not model_name:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            await client.post(
+                f"{ollama_url.rstrip('/')}/api/chat",
+                json={"model": model_name, "messages": [], "keep_alive": 0},
+            )
+    except (httpx.HTTPError, ValueError):
+        return
+
+
+async def _warmup_ollama_chat_model(ollama_url: str, model_name: str) -> None:
+    """Best-effort preload of an Ollama chat model so warm latency excludes cold load."""
+    if not model_name:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            await client.post(
+                f"{ollama_url.rstrip('/')}/api/chat",
+                json={"model": model_name, "messages": []},
             )
     except (httpx.HTTPError, ValueError):
         return
@@ -257,7 +295,7 @@ async def evaluate_rag(
     pdf_dir: Path = PDF_DIR,
     golden_path: Path = GOLDEN_QA_PATH,
 ) -> dict[str, Any]:
-    """Run RAG evaluation for hash and Ollama semantic embedders plus optional faithfulness."""
+    """Run RAG evaluation for hash and Ollama embedders plus faithfulness and fact checks."""
     pdf_paths = _ensure_sample_pdfs(pdf_dir)
     golden_items: list[dict[str, Any]] = json.loads(golden_path.read_text(encoding="utf-8"))
     models_list = available_models or []
@@ -322,6 +360,8 @@ async def evaluate_rag(
 
     e2e_latencies_ms: list[float] = []
     faithfulness_scores: list[float] = []
+    fact_match_scores: list[float] = []
+    fact_pass_count = 0
     faithfulness_records: list[dict[str, Any]] = []
     sampled_items = sample_balanced_questions(golden_items, faithfulness_samples)
     sampled_easy = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "easy")
@@ -356,20 +396,30 @@ async def evaluate_rag(
                 faithfulness_error = str(exc.detail if isinstance(exc, HTTPException) else exc)
                 break
 
+            fact_check = compute_deterministic_fact_match(answer, item["expected_answer"])
             e2e_latencies_ms.append(e2e_ms)
             faithfulness_scores.append(verdict["score"])
+            fact_match_scores.append(fact_check["fact_match_score"])
+            if fact_check["all_facts_present"]:
+                fact_pass_count += 1
             faithfulness_records.append(
                 {
                     "id": qid,
                     "difficulty": rec["difficulty"],
                     "generated_answer": answer,
                     "faithfulness": verdict,
+                    "fact_check": fact_check,
                     "e2e_ms": round(e2e_ms, 3),
                 }
             )
+        await _release_ollama_chat_model(ollama_url, answer_model)
+        if judge_model != answer_model:
+            await _release_ollama_chat_model(ollama_url, judge_model)
 
     p50_e2e = percentile(e2e_latencies_ms, 50)
     p95_e2e = percentile(e2e_latencies_ms, 95)
+    completed_n = len(faithfulness_records)
+    fact_pass_ci = wilson_interval(fact_pass_count, completed_n) if completed_n else None
 
     faithfulness_summary: dict[str, Any] = {
         "status": faithfulness_status,
@@ -377,7 +427,7 @@ async def evaluate_rag(
         "judge_model": judge_model,
         "answer_model": answer_model,
         "sample_size": len(sampled_items),
-        "completed_samples": len(faithfulness_records),
+        "completed_samples": completed_n,
         "easy_samples": sampled_easy,
         "hard_samples": sampled_hard,
         "mean_score": (
@@ -385,6 +435,14 @@ async def evaluate_rag(
             if faithfulness_scores
             else None
         ),
+        "mean_fact_match": (
+            round(sum(fact_match_scores) / len(fact_match_scores), 4)
+            if fact_match_scores
+            else None
+        ),
+        "fact_pass_count": fact_pass_count if completed_n else None,
+        "fact_pass_rate": round(fact_pass_count / completed_n, 4) if completed_n else None,
+        "fact_pass_ci95": [fact_pass_ci[0], fact_pass_ci[1]] if fact_pass_ci else None,
         "questions": faithfulness_records,
     }
     if faithfulness_error:
@@ -409,54 +467,96 @@ async def evaluate_rag(
     }
 
 
-async def evaluate_router(
+def _build_skipped_router_report(
     *,
-    ollama_available: bool,
+    strategy: str,
+    status: str,
+    model_label: str,
+    num_queries: int,
+    error: str | None = None,
+) -> dict[str, Any]:
+    rep: dict[str, Any] = {
+        "strategy": strategy,
+        "status": status,
+        "model": model_label,
+        "num_queries": num_queries,
+        "correct": None,
+        "accuracy": None,
+        "accuracy_ci95": None,
+        "per_class": None,
+        "labels": list(VALID_ROUTES),
+        "confusion_matrix": None,
+        "warm_latency_ms": {"n": 0, "p50": None, "p95": None},
+        "cold_swap_latency_ms": {"n": 0, "p50": None, "p95": None},
+        "latency_ms": {"p50": None, "p95": None},
+        "predictions": [],
+    }
+    if error:
+        rep["error"] = error
+    return rep
+
+
+def _sample_cold_swap_items(
+    items: list[dict[str, str]],
+    max_samples: int,
+) -> list[dict[str, str]]:
+    if max_samples <= 0 or not items:
+        return []
+    if max_samples >= len(items):
+        return list(items)
+    return [items[(i * len(items)) // max_samples] for i in range(max_samples)]
+
+
+async def _evaluate_single_router(
+    *,
+    strategy: str,
+    items: list[dict[str, str]],
+    train_items: list[dict[str, str]],
     ollama_url: str,
     router_model: str,
-    queries_path: Path = ROUTER_QUERIES_PATH,
+    embed_model: str,
+    knn_index: EmbeddingRouterIndex | None,
+    cold_swap_samples: int = 5,
 ) -> dict[str, Any]:
-    """Evaluate intent router accuracy and 4x4 confusion matrix across 40 queries."""
-    items: list[dict[str, str]] = json.loads(queries_path.read_text(encoding="utf-8"))
-    if not ollama_available:
-        return {
-            "status": "skipped_ollama_unavailable",
-            "model": router_model,
-            "num_queries": len(items),
-            "correct": None,
-            "accuracy": None,
-            "labels": list(VALID_ROUTES),
-            "confusion_matrix": None,
-            "predictions": [],
-        }
+    """Run warm accuracy/latency (all queries) plus cold-swap latency (`keep_alive=0`)."""
+    model_label = embed_model if strategy == "embedding_knn" else (
+        f"{router_model}+{embed_model}" if strategy == "hybrid" else router_model
+    )
+
+    if strategy in {"baseline", "few_shot"}:
+        await _warmup_ollama_chat_model(ollama_url, router_model)
 
     predictions: list[dict[str, Any]] = []
-    latencies_ms: list[float] = []
+    warm_latencies_ms: list[float] = []
     correct = 0
+    decision_sources: dict[str, int] = {}
 
     for item in items:
         t0 = time.perf_counter()
         try:
-            predicted = await classify_query(
+            res = await classify_query_with_usage(
                 item["query"],
                 base_url=ollama_url,
                 model=router_model,
+                strategy=strategy,
+                train_items=train_items,
+                knn_index=knn_index,
+                embed_model=embed_model,
             )
-        except (HTTPException, httpx.HTTPError, ValueError) as exc:
+        except (HTTPException, httpx.HTTPError, ValueError, RuntimeError) as exc:
             err_msg = str(exc.detail if isinstance(exc, HTTPException) else exc)
-            return {
-                "status": "failed_ollama_error",
-                "error": err_msg,
-                "model": router_model,
-                "num_queries": len(items),
-                "correct": None,
-                "accuracy": None,
-                "labels": list(VALID_ROUTES),
-                "confusion_matrix": None,
-                "predictions": predictions,
-            }
+            return _build_skipped_router_report(
+                strategy=strategy,
+                status="failed_ollama_error",
+                model_label=model_label,
+                num_queries=len(items),
+                error=err_msg,
+            )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        latencies_ms.append(elapsed_ms)
+        warm_latencies_ms.append(elapsed_ms)
+        predicted = str(res["route"])
+        source = str(res.get("decision_source", strategy))
+        decision_sources[source] = decision_sources.get(source, 0) + 1
         is_correct = predicted == item["expected_route"]
         if is_correct:
             correct += 1
@@ -465,28 +565,184 @@ async def evaluate_router(
                 "id": item["id"],
                 "expected_route": item["expected_route"],
                 "predicted_route": predicted,
+                "decision_source": source,
                 "correct": is_correct,
                 "latency_ms": round(elapsed_ms, 3),
             }
         )
 
+    cold_items = _sample_cold_swap_items(items, cold_swap_samples)
+    cold_latencies_ms: list[float] = []
+    for item in cold_items:
+        await _release_ollama_chat_model(ollama_url, router_model)
+        await _release_ollama_model(ollama_url, embed_model)
+        t0 = time.perf_counter()
+        try:
+            await classify_query_with_usage(
+                item["query"],
+                base_url=ollama_url,
+                model=router_model,
+                strategy=strategy,
+                train_items=train_items,
+                knn_index=knn_index,
+                embed_model=embed_model,
+                keep_alive=0,
+            )
+        except (HTTPException, httpx.HTTPError, ValueError, RuntimeError):
+            break
+        cold_latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+
     matrix = build_confusion_matrix(predictions, VALID_ROUTES)
-    p50_ms = percentile(latencies_ms, 50)
-    p95_ms = percentile(latencies_ms, 95)
+    per_class: dict[str, dict[str, Any]] = {}
+    for route in VALID_ROUTES:
+        route_total = sum(matrix[route].values())
+        route_correct = matrix[route][route]
+        ci = wilson_interval(route_correct, route_total)
+        per_class[route] = {
+            "correct": route_correct,
+            "total": route_total,
+            "accuracy": round(route_correct / route_total, 4) if route_total else 0.0,
+            "ci95": [ci[0], ci[1]],
+        }
+
+    acc_ci = wilson_interval(correct, len(items))
+    warm_p50 = percentile(warm_latencies_ms, 50)
+    warm_p95 = percentile(warm_latencies_ms, 95)
+    cold_p50 = percentile(cold_latencies_ms, 50)
+    cold_p95 = percentile(cold_latencies_ms, 95)
+
     return {
+        "strategy": strategy,
         "status": "completed",
-        "model": router_model,
+        "model": model_label,
         "num_queries": len(items),
         "correct": correct,
         "accuracy": round(correct / len(items), 4) if items else 0.0,
+        "accuracy_ci95": [acc_ci[0], acc_ci[1]],
+        "per_class": per_class,
+        "decision_sources": decision_sources,
         "labels": list(VALID_ROUTES),
         "confusion_matrix": matrix,
+        "warm_latency_ms": {
+            "n": len(warm_latencies_ms),
+            "p50": round(warm_p50, 3) if warm_p50 is not None else None,
+            "p95": round(warm_p95, 3) if warm_p95 is not None else None,
+        },
+        "cold_swap_latency_ms": {
+            "n": len(cold_latencies_ms),
+            "p50": round(cold_p50, 3) if cold_p50 is not None else None,
+            "p95": round(cold_p95, 3) if cold_p95 is not None else None,
+        },
         "latency_ms": {
-            "p50": round(p50_ms, 3) if p50_ms is not None else None,
-            "p95": round(p95_ms, 3) if p95_ms is not None else None,
+            "p50": round(warm_p50, 3) if warm_p50 is not None else None,
+            "p95": round(warm_p95, 3) if warm_p95 is not None else None,
         },
         "predictions": predictions,
     }
+
+
+async def evaluate_routers(
+    *,
+    ollama_available: bool,
+    ollama_url: str,
+    router_model: str,
+    embed_model: str = DEFAULT_OLLAMA_EMBED_MODEL,
+    available_models: list[str] | None = None,
+    strategies: tuple[str, ...] = VALID_STRATEGIES,
+    queries_path: Path = ROUTER_QUERIES_PATH,
+    train_path: Path = ROUTER_TRAIN_PATH,
+    cold_swap_samples: int = 5,
+) -> dict[str, dict[str, Any]]:
+    """Evaluate baseline, few_shot, embedding_knn, and hybrid routers on held-out queries."""
+    items: list[dict[str, str]] = json.loads(queries_path.read_text(encoding="utf-8"))
+    train_items = load_router_train_examples(train_path)
+    models_list = available_models or []
+    embed_ok = ollama_available and is_ollama_model_available(embed_model, models_list)
+
+    results: dict[str, dict[str, Any]] = {}
+    knn_index: EmbeddingRouterIndex | None = None
+
+    # Build shared kNN index once from router_train.json if embedding strategies are requested.
+    if embed_ok and any(s in {"embedding_knn", "hybrid"} for s in strategies):
+        try:
+            knn_index = await EmbeddingRouterIndex.build(
+                base_url=ollama_url,
+                embed_model=embed_model,
+                train_items=train_items,
+            )
+        except (httpx.HTTPError, RuntimeError, ValueError):
+            knn_index = None
+
+    # Run embedding_knn before LLM strategies and unload embed model to keep 4GB VRAM clean.
+    ordered = [s for s in ("embedding_knn", "baseline", "few_shot", "hybrid") if s in strategies]
+    for strategy in ordered:
+        if not ollama_available:
+            results[strategy] = _build_skipped_router_report(
+                strategy=strategy,
+                status="skipped_ollama_unavailable",
+                model_label=embed_model if strategy == "embedding_knn" else router_model,
+                num_queries=len(items),
+            )
+            continue
+        if strategy == "embedding_knn" and not embed_ok:
+            results[strategy] = _build_skipped_router_report(
+                strategy=strategy,
+                status="skipped_embed_model_unavailable",
+                model_label=embed_model,
+                num_queries=len(items),
+            )
+            continue
+        if strategy == "embedding_knn" and knn_index is None:
+            results[strategy] = _build_skipped_router_report(
+                strategy=strategy,
+                status="failed_ollama_error",
+                model_label=embed_model,
+                num_queries=len(items),
+            )
+            continue
+
+        rep = await _evaluate_single_router(
+            strategy=strategy,
+            items=items,
+            train_items=train_items,
+            ollama_url=ollama_url,
+            router_model=router_model,
+            embed_model=embed_model,
+            knn_index=knn_index,
+            cold_swap_samples=cold_swap_samples,
+        )
+        results[strategy] = rep
+        if strategy == "embedding_knn":
+            await _release_ollama_model(ollama_url, embed_model)
+        elif strategy in {"baseline", "few_shot", "hybrid"}:
+            await _release_ollama_chat_model(ollama_url, router_model)
+            await _release_ollama_model(ollama_url, embed_model)
+
+    return {s: results[s] for s in strategies if s in results}
+
+
+async def evaluate_router(
+    *,
+    ollama_available: bool,
+    ollama_url: str,
+    router_model: str,
+    queries_path: Path = ROUTER_QUERIES_PATH,
+) -> dict[str, Any]:
+    """Evaluate baseline router accuracy and 4x4 confusion matrix."""
+    suite = await evaluate_routers(
+        ollama_available=ollama_available,
+        ollama_url=ollama_url,
+        router_model=router_model,
+        strategies=("baseline",),
+        queries_path=queries_path,
+    )
+    return suite["baseline"]
+
+
+def _format_ci(ci: list[float] | None) -> str:
+    if not ci or len(ci) != 2:
+        return ""
+    return f"[{ci[0]:.3f}, {ci[1]:.3f}]"
 
 
 def _format_hit_cell(
@@ -499,7 +755,9 @@ def _format_hit_cell(
     total = split_data["num_questions"]
     rate = bucket[f"{metric_prefix}_hit_rate"]
     hits = bucket[f"{metric_prefix}_hits"]
-    return f"{rate:.4f} ({hits}/{total})"
+    ci = bucket.get(f"{metric_prefix}_hit_ci95")
+    ci_str = f" {_format_ci(ci)}" if ci else ""
+    return f"{rate:.4f}{ci_str} ({hits}/{total})"
 
 
 def _format_latency_cell(split_data: dict[str, Any], status: str) -> str:
@@ -509,10 +767,16 @@ def _format_latency_cell(split_data: dict[str, Any], status: str) -> str:
     return f"{lat['p50']:.2f} ms / {lat['p95']:.2f} ms"
 
 
+def _format_router_latency_pair(lat: dict[str, Any] | None, status: str) -> str:
+    if not lat or lat.get("p50") is None or lat.get("p95") is None:
+        return f"N/A ({status})"
+    return f"{lat['p50']:.1f} / {lat['p95']:.1f} ms (n={lat['n']})"
+
+
 def render_markdown_summary(report: dict[str, Any]) -> str:
     """Format the evaluation report into Markdown summary and comparison tables."""
     rag = report["rag"]
-    router = report["router"]
+    routers: dict[str, dict[str, Any]] = report.get("routers") or {"baseline": report["router"]}
 
     faith_status = rag["faithfulness"]["status"]
     faithfulness_val = (
@@ -520,6 +784,19 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         if rag["faithfulness"]["mean_score"] is not None
         else f"N/A ({faith_status})"
     )
+    mean_fact = rag["faithfulness"].get("mean_fact_match")
+    fact_pass_rate = rag["faithfulness"].get("fact_pass_rate")
+    fact_pass_count = rag["faithfulness"].get("fact_pass_count")
+    completed_samples = rag["faithfulness"].get("completed_samples", 0)
+    fact_pass_ci = rag["faithfulness"].get("fact_pass_ci95")
+    if mean_fact is not None and fact_pass_rate is not None:
+        fact_match_val = (
+            f"recall {mean_fact:.4f}; all-present {fact_pass_rate:.4f} "
+            f"{_format_ci(fact_pass_ci)} ({fact_pass_count}/{completed_samples})"
+        )
+    else:
+        fact_match_val = f"N/A ({faith_status})"
+
     e2e_p50 = (
         f"{rag['end_to_end_latency_ms']['p50']:.2f} ms"
         if rag["end_to_end_latency_ms"]["p50"] is not None
@@ -530,11 +807,6 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         if rag["end_to_end_latency_ms"]["p95"] is not None
         else f"N/A ({faith_status})"
     )
-    router_acc = (
-        f"{router['accuracy']:.4f} ({router['correct']}/{router['num_queries']})"
-        if router["accuracy"] is not None
-        else f"N/A ({router['status']})"
-    )
 
     lines = [
         f"# IntelliDesk Evaluation Report ({report['timestamp']})",
@@ -543,13 +815,14 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         f"- **Embed Model (Ollama):** `{report.get('embed_model', DEFAULT_OLLAMA_EMBED_MODEL)}`",
         f"- **Judge Model:** `{rag['faithfulness']['judge_model']}`",
         f"- **Answer Model:** `{rag['faithfulness']['answer_model']}`",
-        f"- **Router Model:** `{router['model']}`",
+        f"- **Router LLM Model:** `{report['router']['model']}`",
         f"- **Corpus:** `{rag['num_pdfs']}` PDFs, `{rag['num_questions']}` questions",
         "",
         "## RAG Retrieval Comparison (Easy vs Hard)",
         "",
-        "| Embedder | Model | Split | Questions | `doc_hit@1` | `page_hit@1` | "
-        "`doc_hit@5` | `page_hit@5` | Retrieval `p50` / `p95` |",
+        "| Embedder | Model | Split | Questions | `doc_hit@1` (95% CI) | "
+        "`page_hit@1` (95% CI) | `doc_hit@5` (95% CI) | `page_hit@5` (95% CI) | "
+        "Retrieval `p50` / `p95` |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|",
     ]
 
@@ -575,34 +848,64 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## Summary Metrics",
+            "## RAG Generation & Fact-Check Summary",
             "",
             "| Suite | Metric | Value |",
             "|---|---|---|",
             f"| RAG Answer Faithfulness ({rag['faithfulness']['embedder']}, "
             f"{sample_size} Qs: {easy_samples} easy / {hard_samples} hard) | "
-            f"Mean Judge Score | {faithfulness_val} |",
+            f"Mean LLM Judge Score | {faithfulness_val} |",
+            f"| RAG Expected-Fact Check ({sample_size} Qs, deterministic) | "
+            f"Fact Recall / All-Present (95% CI) | {fact_match_val} |",
             f"| RAG End-to-End Latency ({sample_size} Qs) | `p50` / `p95` | "
             f"{e2e_p50} / {e2e_p95} |",
-            f"| Router ({router['num_queries']} queries) | Accuracy | {router_acc} |",
             "",
-            "## Router Confusion Matrix (Rows = Expected, Cols = Predicted)",
+            "## Router Comparison (Held-Out 40 Queries)",
             "",
+            "| Router | Accuracy (95% Wilson CI) | Warm `p50` / `p95` | "
+            "Cold-Swap `p50` / `p95` (`keep_alive=0`) | `pdf_qa` | `code_review` | "
+            "`data_analysis` | `debate` |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
 
-    if router["confusion_matrix"] is None:
-        lines.append(f"_Skipped: `{router['status']}`._")
-    else:
-        labels = router["labels"]
-        header = "| Expected \\ Predicted | " + " | ".join(labels) + " |"
-        sep = "|---|" + "|".join(["---:"] * len(labels)) + "|"
-        lines.extend([header, sep])
-        for exp in labels:
-            counts = " | ".join(str(router["confusion_matrix"][exp][pred]) for pred in labels)
-            lines.append(f"| `{exp}` | {counts} |")
+    for strat_key, r_rep in routers.items():
+        r_status = r_rep["status"]
+        if r_rep["accuracy"] is not None:
+            acc_str = (
+                f"{r_rep['accuracy']:.4f} {_format_ci(r_rep.get('accuracy_ci95'))} "
+                f"({r_rep['correct']}/{r_rep['num_queries']})"
+            )
+            per_class = r_rep.get("per_class") or {}
+            cls_cells = " | ".join(
+                f"{per_class[c]['correct']}/{per_class[c]['total']}" for c in VALID_ROUTES
+            )
+        else:
+            acc_str = f"N/A ({r_status})"
+            cls_cells = " | ".join(f"N/A ({r_status})" for _ in VALID_ROUTES)
 
-    lines.append("")
+        warm_str = _format_router_latency_pair(r_rep.get("warm_latency_ms"), r_status)
+        cold_str = _format_router_latency_pair(r_rep.get("cold_swap_latency_ms"), r_status)
+        lines.append(
+            f"| `{strat_key}` | {acc_str} | {warm_str} | {cold_str} | {cls_cells} |"
+        )
+
+    lines.extend(["", "## Router Confusion Matrices (Rows = Expected, Cols = Predicted)", ""])
+    for strat_key, r_rep in routers.items():
+        lines.append(f"### `{strat_key}`")
+        lines.append("")
+        if r_rep["confusion_matrix"] is None:
+            lines.append(f"_Skipped: `{r_rep['status']}`._")
+        else:
+            labels = r_rep["labels"]
+            header = "| Expected \\ Predicted | " + " | ".join(labels) + " |"
+            sep = "|---|" + "|".join(["---:"] * len(labels)) + "|"
+            lines.extend([header, sep])
+            for exp in labels:
+                counts = " | ".join(str(r_rep["confusion_matrix"][exp][pred]) for pred in labels)
+                lines.append(f"| `{exp}` | {counts} |")
+        lines.append("")
+
     return "\n".join(lines)
 
 
@@ -625,6 +928,8 @@ async def run_eval(
     embed_model: str | None = None,
     embedder: str = "both",
     faithfulness_samples: int | None = 20,
+    cold_swap_samples: int = 5,
+    router_strategies: tuple[str, ...] = VALID_STRATEGIES,
     skip_llm: bool = False,
     results_dir: Path = RESULTS_DIR,
 ) -> tuple[dict[str, Any], Path, Path]:
@@ -660,11 +965,16 @@ async def run_eval(
         embedders=selected_embedders,
         faithfulness_samples=faithfulness_samples,
     )
-    router_report = await evaluate_router(
+    router_reports = await evaluate_routers(
         ollama_available=ollama_available,
         ollama_url=ollama_url,
         router_model=resolved_router,
+        embed_model=resolved_embed,
+        available_models=available_models,
+        strategies=router_strategies,
+        cold_swap_samples=cold_swap_samples,
     )
+    primary_router = router_reports.get("baseline") or next(iter(router_reports.values()))
 
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     report: dict[str, Any] = {
@@ -673,8 +983,15 @@ async def run_eval(
         "ollama_available": ollama_available,
         "available_models": available_models,
         "embed_model": resolved_embed,
+        "hybrid_params": {
+            "k": HYBRID_KNN_K,
+            "top_sim": 0.55,
+            "margin": 0.20,
+            "calibrated_on": "router_train.json (LOOCV)",
+        },
         "rag": rag_report,
-        "router": router_report,
+        "router": primary_router,
+        "routers": router_reports,
     }
 
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -711,6 +1028,12 @@ def main() -> None:
         default=20,
         help="Balanced easy/hard sample count for faithfulness and E2E latency (default: 20).",
     )
+    parser.add_argument(
+        "--cold-swap-samples",
+        type=int,
+        default=5,
+        help="Sample count for keep_alive=0 cold-swap router latency (default: 5).",
+    )
     parser.add_argument("--skip-llm", action="store_true", help="Skip Ollama-backed eval steps.")
     args = parser.parse_args()
 
@@ -724,6 +1047,7 @@ def main() -> None:
             embed_model=args.embed_model,
             embedder=args.embedder,
             faithfulness_samples=args.faithfulness_samples,
+            cold_swap_samples=args.cold_swap_samples,
             skip_llm=args.skip_llm,
         )
     )

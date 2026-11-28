@@ -25,11 +25,12 @@ LLM_ROUTER_MODEL = os.getenv("LLM_ROUTER_MODEL", "").strip()
 LLM_AGENT_MODEL = os.getenv("LLM_AGENT_MODEL", "").strip()
 
 # ─── Ollama ──────────────────────────────────────────────────────────
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 OLLAMA_ROUTER_MODEL = os.getenv("OLLAMA_ROUTER_MODEL", "qwen3:1.7b")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:1.7b")
 OLLAMA_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "")  # empty = local offline embedding
 DEFAULT_OLLAMA_EMBED_MODEL = os.getenv("DEFAULT_OLLAMA_EMBED_MODEL", "nomic-embed-text").strip()
+ROUTER_STRATEGY = os.getenv("ROUTER_STRATEGY", "baseline").strip().lower()
 EVAL_JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", OLLAMA_MODEL).strip()
 EVAL_ANSWER_MODEL = os.getenv("EVAL_ANSWER_MODEL", OLLAMA_MODEL).strip()
 EVAL_ROUTER_MODEL = os.getenv("EVAL_ROUTER_MODEL", OLLAMA_ROUTER_MODEL).strip()

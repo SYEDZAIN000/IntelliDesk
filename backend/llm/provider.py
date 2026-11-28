@@ -43,6 +43,7 @@ class LLMProvider(ABC):
         model: str | None = None,
         temperature: float | None = None,
         think: bool | None = None,
+        keep_alive: int | str | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
         """Execute a non-streaming chat completion request."""
@@ -71,6 +72,7 @@ class OllamaProvider(LLMProvider):
         model: str | None = None,
         temperature: float | None = None,
         think: bool | None = None,
+        keep_alive: int | str | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
         target_model = model or self.strong_model
@@ -83,6 +85,8 @@ class OllamaProvider(LLMProvider):
             body["options"] = {"temperature": temperature}
         if think is not None:
             body["think"] = think
+        if keep_alive is not None:
+            body["keep_alive"] = keep_alive
 
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
@@ -143,9 +147,10 @@ class AnthropicProvider(LLMProvider):
         model: str | None = None,
         temperature: float | None = None,
         think: bool | None = None,
+        keep_alive: int | str | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
-        del think  # Anthropic Messages API does not use Ollama's think toggle
+        del think, keep_alive  # Anthropic Messages API does not use Ollama options
         if not self.api_key:
             raise HTTPException(
                 status_code=503,
@@ -244,9 +249,10 @@ class OpenAICompatibleProvider(LLMProvider):
         model: str | None = None,
         temperature: float | None = None,
         think: bool | None = None,
+        keep_alive: int | str | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
-        del think  # OpenAI-compatible Chat Completions API does not use Ollama's think toggle
+        del think, keep_alive  # OpenAI-compatible API does not use Ollama options
         if "api.openai.com" in self.base_url and not self.api_key:
             raise HTTPException(
                 status_code=503,

@@ -56,11 +56,25 @@ def compute_hit_at_k(
     return doc_hit, page_hit
 
 
+def wilson_interval(successes: int, total: int, z: float = 1.96) -> tuple[float, float]:
+    """Compute a 95% Wilson score confidence interval for a binomial proportion."""
+    if total <= 0:
+        return (0.0, 0.0)
+    p = max(0.0, min(1.0, successes / total))
+    z2 = z * z
+    denom = 1.0 + z2 / total
+    center = (p + z2 / (2.0 * total)) / denom
+    margin = (z * math.sqrt((p * (1.0 - p) + z2 / (4.0 * total)) / total)) / denom
+    low = max(0.0, center - margin)
+    high = min(1.0, center + margin)
+    return (round(low, 4), round(high, 4))
+
+
 def summarize_retrieval_hits(
     records: list[dict[str, Any]],
     ks: tuple[int, ...] = (1, 5),
 ) -> dict[str, Any]:
-    """Aggregate doc_hit@k, page_hit@k, and retrieval latency percentiles for a slice."""
+    """Aggregate doc_hit@k, page_hit@k, Wilson 95% CIs, and retrieval latency percentiles."""
     total = len(records)
     latencies = [float(r["retrieval_ms"]) for r in records if r.get("retrieval_ms") is not None]
     hit_summary: dict[str, Any] = {}
@@ -68,11 +82,15 @@ def summarize_retrieval_hits(
         key = f"@{k_val}"
         doc_hits = sum(1 for r in records if (r.get("hits") or {}).get(key, {}).get("doc"))
         page_hits = sum(1 for r in records if (r.get("hits") or {}).get(key, {}).get("page"))
+        doc_ci = wilson_interval(doc_hits, total)
+        page_ci = wilson_interval(page_hits, total)
         hit_summary[key] = {
             "doc_hit_rate": round(doc_hits / total, 4) if total else 0.0,
             "page_hit_rate": round(page_hits / total, 4) if total else 0.0,
             "doc_hits": doc_hits,
             "page_hits": page_hits,
+            "doc_hit_ci95": [doc_ci[0], doc_ci[1]],
+            "page_hit_ci95": [page_ci[0], page_ci[1]],
         }
 
     p50 = percentile(latencies, 50)
@@ -84,6 +102,172 @@ def summarize_retrieval_hits(
             "p50": round(p50, 3) if p50 is not None else None,
             "p95": round(p95, 3) if p95 is not None else None,
         },
+    }
+
+
+_FACT_STOPWORDS = frozenset(
+    {
+        "about",
+        "across",
+        "after",
+        "against",
+        "alongside",
+        "also",
+        "among",
+        "another",
+        "around",
+        "averaged",
+        "achieved",
+        "before",
+        "being",
+        "below",
+        "between",
+        "both",
+        "called",
+        "contains",
+        "controlled",
+        "could",
+        "during",
+        "each",
+        "every",
+        "following",
+        "four",
+        "from",
+        "handled",
+        "have",
+        "include",
+        "included",
+        "inside",
+        "into",
+        "measured",
+        "median",
+        "most",
+        "must",
+        "only",
+        "other",
+        "percent",
+        "prior",
+        "reached",
+        "reduced",
+        "remained",
+        "require",
+        "requires",
+        "restricted",
+        "returned",
+        "returns",
+        "rose",
+        "runs",
+        "ship",
+        "should",
+        "single",
+        "stood",
+        "such",
+        "tail",
+        "targets",
+        "that",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "three",
+        "through",
+        "total",
+        "under",
+        "uses",
+        "using",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "will",
+        "with",
+        "within",
+        "would",
+    }
+)
+_TECH_OR_NUM_TOKEN_RE = re.compile(
+    r"<[^>]+>|%[A-Za-z0-9_-]+|\b\d+(?:\.\d+)*\b|"
+    r"\b[A-Za-z0-9]+(?:[._:/-][A-Za-z0-9]+)+\b|\b[A-Z][A-Z0-9_]{1,}\b"
+)
+_WORD_FACT_RE = re.compile(r"[A-Za-z0-9_.:/-]{4,}")
+
+
+def _normalize_fact_text(text: str) -> str:
+    normalized = text.lower().replace(" percent", "%")
+    normalized = re.sub(r"\s+", " ", normalized)
+    return normalized.strip()
+
+
+def extract_expected_facts(expected_answer: str) -> list[str]:
+    """Extract deterministic expected fact tokens from a golden expected_answer."""
+    raw = expected_answer.strip()
+    if not raw:
+        return []
+
+    facts: list[str] = []
+    seen: set[str] = set()
+    for match in _TECH_OR_NUM_TOKEN_RE.findall(raw):
+        cleaned = match.strip(".,;:()[]{}\"'")
+        key = cleaned.lower()
+        if cleaned and key not in seen:
+            seen.add(key)
+            facts.append(cleaned)
+
+    if len(facts) < 2:
+        for word in _WORD_FACT_RE.findall(raw):
+            cleaned = word.strip(".,;:()[]{}\"'")
+            key = cleaned.lower()
+            if (
+                cleaned
+                and key not in seen
+                and key not in _FACT_STOPWORDS
+                and not key.isdigit()
+            ):
+                seen.add(key)
+                facts.append(cleaned)
+
+    return facts
+
+
+def compute_deterministic_fact_match(answer: str, expected_answer: str) -> dict[str, Any]:
+    """Check presence or absence of expected_answer fact substrings in an answer.
+
+    Note: this is a deterministic recall check for expected facts present/missing;
+    it does not detect extra ungrounded or fabricated claims.
+    """
+    facts = extract_expected_facts(expected_answer)
+    if not facts:
+        return {
+            "matched_facts": [],
+            "missing_facts": [],
+            "total_facts": 0,
+            "fact_match_score": 1.0,
+            "all_facts_present": True,
+        }
+
+    norm_answer = _normalize_fact_text(answer)
+    matched: list[str] = []
+    missing: list[str] = []
+    for fact in facts:
+        norm_fact = _normalize_fact_text(fact)
+        if norm_fact in norm_answer:
+            matched.append(fact)
+        else:
+            missing.append(fact)
+
+    total = len(facts)
+    return {
+        "matched_facts": matched,
+        "missing_facts": missing,
+        "total_facts": total,
+        "fact_match_score": round(len(matched) / total, 4),
+        "all_facts_present": len(missing) == 0,
     }
 
 
