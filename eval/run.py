@@ -12,8 +12,20 @@ from typing import Any
 import httpx
 
 from backend.agents.router import VALID_ROUTES, classify_query
-from backend.config import CHUNK_OVERLAP, CHUNK_SIZE, OLLAMA_BASE_URL, OLLAMA_MODEL, RETRIEVAL_TOP_K
-from backend.rag.retriever import get_ephemeral_chroma_client, ingest_pdf, retrieve
+from backend.config import (
+    CHUNK_OVERLAP,
+    CHUNK_SIZE,
+    DEFAULT_OLLAMA_EMBED_MODEL,
+    OLLAMA_BASE_URL,
+    OLLAMA_MODEL,
+    RETRIEVAL_TOP_K,
+)
+from backend.rag.retriever import (
+    get_embedding_function,
+    get_ephemeral_chroma_client,
+    ingest_pdf,
+    retrieve,
+)
 from eval.fixtures.generate_pdfs import SAMPLE_DOCUMENTS, generate_all_pdfs
 from eval.metrics import (
     build_confusion_matrix,
@@ -21,6 +33,7 @@ from eval.metrics import (
     generate_grounded_answer,
     judge_faithfulness,
     percentile,
+    summarize_retrieval_hits,
 )
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -29,6 +42,7 @@ PDF_DIR = FIXTURES_DIR / "pdfs"
 GOLDEN_QA_PATH = FIXTURES_DIR / "golden_qa.json"
 ROUTER_QUERIES_PATH = FIXTURES_DIR / "router_queries.json"
 RESULTS_DIR = EVAL_DIR / "results"
+EMBEDDER_ORDER: tuple[str, ...] = ("hash", "ollama")
 
 
 async def check_ollama_available(ollama_url: str, timeout: float = 2.0) -> tuple[bool, list[str]]:
@@ -47,11 +61,166 @@ async def check_ollama_available(ollama_url: str, timeout: float = 2.0) -> tuple
         return False, []
 
 
+def is_ollama_model_available(model_name: str, available_models: list[str]) -> bool:
+    """Return True if model_name matches an entry returned by Ollama /api/tags."""
+    target = model_name.strip()
+    if not target:
+        return False
+    for raw in available_models:
+        candidate = raw.strip()
+        if candidate == target:
+            return True
+        if ":" not in target and candidate.startswith(f"{target}:"):
+            return True
+    return False
+
+
 def _ensure_sample_pdfs(pdf_dir: Path = PDF_DIR) -> list[Path]:
     expected = [pdf_dir / name for name in SAMPLE_DOCUMENTS]
     if all(path.exists() for path in expected):
         return expected
     return generate_all_pdfs(pdf_dir)
+
+
+def _build_skipped_embedder_report(
+    *,
+    embedder_key: str,
+    model_label: str,
+    status: str,
+    num_pdfs: int,
+    golden_items: list[dict[str, Any]],
+    error: str | None = None,
+) -> dict[str, Any]:
+    easy_count = sum(1 for item in golden_items if item.get("difficulty", "easy") == "easy")
+    hard_count = sum(1 for item in golden_items if item.get("difficulty", "easy") == "hard")
+    total = len(golden_items)
+
+    def _empty_slice(count: int) -> dict[str, Any]:
+        return {
+            "num_questions": count,
+            "hit_at_k": None,
+            "retrieval_latency_ms": {"p50": None, "p95": None},
+        }
+
+    result: dict[str, Any] = {
+        "status": status,
+        "embedder": embedder_key,
+        "embed_model": model_label,
+        "num_pdfs": num_pdfs,
+        "ingested_chunks": 0,
+        "num_questions": total,
+        "hit_at_k": None,
+        "retrieval_latency_ms": {"p50": None, "p95": None},
+        "splits": {
+            "easy": _empty_slice(easy_count),
+            "hard": _empty_slice(hard_count),
+            "all": _empty_slice(total),
+        },
+        "questions": [],
+    }
+    if error:
+        result["error"] = error
+    return result
+
+
+def _evaluate_single_embedder(
+    *,
+    embedder_key: str,
+    embed_model: str,
+    ollama_url: str,
+    pdf_paths: list[Path],
+    golden_items: list[dict[str, Any]],
+    top_k: int,
+) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+    """Run ingestion and top-k retrieval for one embedder across all golden questions."""
+    model_label = "intellidesk_local_hash" if embedder_key == "hash" else embed_model
+    k_values = tuple(sorted({1, 3, 5, top_k}))
+    embed_fn = get_embedding_function(
+        embedder_key,
+        ollama_url=ollama_url,
+        embed_model=embed_model,
+    )
+
+    chroma_client = get_ephemeral_chroma_client()
+    collection_name = f"eval_golden_{embedder_key}_{int(time.time() * 1000)}"
+
+    ingested_chunks = 0
+    per_question: list[dict[str, Any]] = []
+    chunks_by_qid: dict[str, list[dict[str, Any]]] = {}
+
+    try:
+        for pdf_path in pdf_paths:
+            ingested_chunks += ingest_pdf(
+                pdf_path,
+                collection_name=collection_name,
+                client=chroma_client,
+                embedding_function=embed_fn,
+                chunk_size=CHUNK_SIZE,
+                chunk_overlap=CHUNK_OVERLAP,
+            )
+
+        for item in golden_items:
+            t0 = time.perf_counter()
+            chunks = retrieve(
+                item["question"],
+                top_k=max(top_k, 5),
+                collection_name=collection_name,
+                client=chroma_client,
+                embedding_function=embed_fn,
+            )
+            retrieval_ms = (time.perf_counter() - t0) * 1000.0
+            chunks_by_qid[item["id"]] = chunks
+
+            record: dict[str, Any] = {
+                "id": item["id"],
+                "pdf": item["pdf"],
+                "source_page": item["source_page"],
+                "difficulty": item.get("difficulty", "easy"),
+                "retrieval_ms": round(retrieval_ms, 3),
+                "hits": {},
+            }
+            for k_val in k_values:
+                d_hit, p_hit = compute_hit_at_k(chunks, item["pdf"], item["source_page"], k_val)
+                record["hits"][f"@{k_val}"] = {"doc": d_hit, "page": p_hit}
+            per_question.append(record)
+    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+        if embedder_key == "ollama":
+            return (
+                _build_skipped_embedder_report(
+                    embedder_key=embedder_key,
+                    model_label=model_label,
+                    status="skipped_ollama_error",
+                    num_pdfs=len(pdf_paths),
+                    golden_items=golden_items,
+                    error=str(exc),
+                ),
+                {},
+            )
+        raise
+
+    easy_records = [r for r in per_question if r["difficulty"] == "easy"]
+    hard_records = [r for r in per_question if r["difficulty"] == "hard"]
+    easy_summary = summarize_retrieval_hits(easy_records, ks=k_values)
+    hard_summary = summarize_retrieval_hits(hard_records, ks=k_values)
+    all_summary = summarize_retrieval_hits(per_question, ks=k_values)
+
+    report = {
+        "status": "completed",
+        "embedder": embedder_key,
+        "embed_model": model_label,
+        "num_pdfs": len(pdf_paths),
+        "ingested_chunks": ingested_chunks,
+        "num_questions": all_summary["num_questions"],
+        "hit_at_k": all_summary["hit_at_k"],
+        "retrieval_latency_ms": all_summary["retrieval_latency_ms"],
+        "splits": {
+            "easy": easy_summary,
+            "hard": hard_summary,
+            "all": all_summary,
+        },
+        "questions": per_question,
+    }
+    return report, chunks_by_qid
 
 
 async def evaluate_rag(
@@ -61,112 +230,128 @@ async def evaluate_rag(
     ollama_url: str,
     answer_model: str,
     judge_model: str,
+    embed_model: str = DEFAULT_OLLAMA_EMBED_MODEL,
+    available_models: list[str] | None = None,
+    embedders: tuple[str, ...] = EMBEDDER_ORDER,
     pdf_dir: Path = PDF_DIR,
     golden_path: Path = GOLDEN_QA_PATH,
 ) -> dict[str, Any]:
-    """Run RAG ingestion, hit@k retrieval, latency, and optional LLM-as-judge faithfulness."""
+    """Run RAG evaluation for hash and Ollama semantic embedders plus optional faithfulness."""
     pdf_paths = _ensure_sample_pdfs(pdf_dir)
     golden_items: list[dict[str, Any]] = json.loads(golden_path.read_text(encoding="utf-8"))
+    models_list = available_models or []
 
-    retrieval_latencies_ms: list[float] = []
+    embedder_reports: dict[str, dict[str, Any]] = {}
+    embedder_chunks: dict[str, dict[str, list[dict[str, Any]]]] = {}
+
+    for embedder_key in embedders:
+        if embedder_key == "hash":
+            rep, chunks_map = _evaluate_single_embedder(
+                embedder_key="hash",
+                embed_model="intellidesk_local_hash",
+                ollama_url=ollama_url,
+                pdf_paths=pdf_paths,
+                golden_items=golden_items,
+                top_k=top_k,
+            )
+            embedder_reports["hash"] = rep
+            embedder_chunks["hash"] = chunks_map
+        elif embedder_key == "ollama":
+            if not ollama_available:
+                embedder_reports["ollama"] = _build_skipped_embedder_report(
+                    embedder_key="ollama",
+                    model_label=embed_model,
+                    status="skipped_ollama_unavailable",
+                    num_pdfs=len(pdf_paths),
+                    golden_items=golden_items,
+                )
+            elif not is_ollama_model_available(embed_model, models_list):
+                embedder_reports["ollama"] = _build_skipped_embedder_report(
+                    embedder_key="ollama",
+                    model_label=embed_model,
+                    status="skipped_embed_model_unavailable",
+                    num_pdfs=len(pdf_paths),
+                    golden_items=golden_items,
+                )
+            else:
+                rep, chunks_map = _evaluate_single_embedder(
+                    embedder_key="ollama",
+                    embed_model=embed_model,
+                    ollama_url=ollama_url,
+                    pdf_paths=pdf_paths,
+                    golden_items=golden_items,
+                    top_k=top_k,
+                )
+                embedder_reports["ollama"] = rep
+                embedder_chunks["ollama"] = chunks_map
+        else:
+            raise ValueError(f"Unsupported embedder option: {embedder_key!r}")
+
+    primary_key = (
+        "ollama"
+        if embedder_reports.get("ollama", {}).get("status") == "completed"
+        else next(
+            (k for k, v in embedder_reports.items() if v.get("status") == "completed"),
+            embedders[0],
+        )
+    )
+    primary_report = embedder_reports[primary_key]
+    primary_chunks = embedder_chunks.get(primary_key, {})
+
     e2e_latencies_ms: list[float] = []
     faithfulness_scores: list[float] = []
-    doc_hits = {1: 0, 3: 0, top_k: 0}
-    page_hits = {1: 0, 3: 0, top_k: 0}
-    per_question: list[dict[str, Any]] = []
+    faithfulness_records: list[dict[str, Any]] = []
 
-    chroma_client = get_ephemeral_chroma_client()
-    collection_name = f"eval_golden_pdfs_{int(time.time() * 1000)}"
-    ingested_chunks = 0
-    for pdf_path in pdf_paths:
-        ingested_chunks += ingest_pdf(
-            pdf_path,
-            collection_name=collection_name,
-            client=chroma_client,
-            chunk_size=CHUNK_SIZE,
-            chunk_overlap=CHUNK_OVERLAP,
-        )
-
-    for item in golden_items:
-        t0 = time.perf_counter()
-        chunks = retrieve(
-            item["question"],
-            top_k=max(top_k, 5),
-            collection_name=collection_name,
-            client=chroma_client,
-        )
-        retrieval_ms = (time.perf_counter() - t0) * 1000.0
-        retrieval_latencies_ms.append(retrieval_ms)
-
-        record: dict[str, Any] = {
-            "id": item["id"],
-            "pdf": item["pdf"],
-            "source_page": item["source_page"],
-            "retrieval_ms": round(retrieval_ms, 3),
-            "hits": {},
-        }
-        for k_val in sorted({1, 3, top_k}):
-            d_hit, p_hit = compute_hit_at_k(chunks, item["pdf"], item["source_page"], k_val)
-            if d_hit:
-                doc_hits[k_val] += 1
-            if p_hit:
-                page_hits[k_val] += 1
-            record["hits"][f"@{k_val}"] = {"doc": d_hit, "page": p_hit}
-
-        if ollama_available:
+    if ollama_available and primary_report.get("status") == "completed":
+        question_lookup = {item["id"]: item for item in golden_items}
+        for rec in primary_report["questions"]:
+            qid = rec["id"]
+            item = question_lookup[qid]
+            chunks = primary_chunks.get(qid, [])[:top_k]
             t_e2e_start = time.perf_counter()
             answer = await generate_grounded_answer(
                 item["question"],
-                chunks[:top_k],
+                chunks,
                 answer_model=answer_model,
                 ollama_url=ollama_url,
             )
-            e2e_ms = retrieval_ms + (time.perf_counter() - t_e2e_start) * 1000.0
+            e2e_ms = rec["retrieval_ms"] + (time.perf_counter() - t_e2e_start) * 1000.0
             e2e_latencies_ms.append(e2e_ms)
 
             verdict = await judge_faithfulness(
                 item["question"],
-                chunks[:top_k],
+                chunks,
                 answer,
                 judge_model=judge_model,
                 ollama_url=ollama_url,
             )
             faithfulness_scores.append(verdict["score"])
-            record["generated_answer"] = answer
-            record["faithfulness"] = verdict
-            record["e2e_ms"] = round(e2e_ms, 3)
+            faithfulness_records.append(
+                {
+                    "id": qid,
+                    "difficulty": rec["difficulty"],
+                    "generated_answer": answer,
+                    "faithfulness": verdict,
+                    "e2e_ms": round(e2e_ms, 3),
+                }
+            )
 
-        per_question.append(record)
-
-    total = len(golden_items)
-    hit_summary = {
-        f"@{k_val}": {
-            "doc_hit_rate": round(doc_hits[k_val] / total, 4) if total else 0.0,
-            "page_hit_rate": round(page_hits[k_val] / total, 4) if total else 0.0,
-            "doc_hits": doc_hits[k_val],
-            "page_hits": page_hits[k_val],
-        }
-        for k_val in sorted({1, 3, top_k})
-    }
-
-    p50_ret = percentile(retrieval_latencies_ms, 50)
-    p95_ret = percentile(retrieval_latencies_ms, 95)
     p50_e2e = percentile(e2e_latencies_ms, 50)
     p95_e2e = percentile(e2e_latencies_ms, 95)
 
     return {
         "status": "completed" if ollama_available else "retrieval_only_ollama_unavailable",
         "num_pdfs": len(pdf_paths),
-        "ingested_chunks": ingested_chunks,
-        "num_questions": total,
+        "ingested_chunks": primary_report["ingested_chunks"],
+        "num_questions": len(golden_items),
         "top_k": top_k,
-        "hit_at_k": hit_summary,
-        "retrieval_latency_ms": {
-            "p50": round(p50_ret, 3) if p50_ret is not None else None,
-            "p95": round(p95_ret, 3) if p95_ret is not None else None,
-        },
+        "primary_embedder": primary_key,
+        "embedders": embedder_reports,
+        "hit_at_k": primary_report["hit_at_k"],
+        "retrieval_latency_ms": primary_report["retrieval_latency_ms"],
         "faithfulness": {
             "status": "completed" if ollama_available else "skipped_ollama_unavailable",
+            "embedder": primary_key,
             "judge_model": judge_model,
             "answer_model": answer_model,
             "mean_score": (
@@ -174,12 +359,13 @@ async def evaluate_rag(
                 if faithfulness_scores
                 else None
             ),
+            "questions": faithfulness_records,
         },
         "end_to_end_latency_ms": {
             "p50": round(p50_e2e, 3) if p50_e2e is not None else None,
             "p95": round(p95_e2e, 3) if p95_e2e is not None else None,
         },
-        "questions": per_question,
+        "questions": primary_report["questions"],
     }
 
 
@@ -249,13 +435,30 @@ async def evaluate_router(
     }
 
 
+def _format_hit_cell(
+    split_data: dict[str, Any], k_key: str, metric_prefix: str, status: str
+) -> str:
+    hit_at_k = split_data.get("hit_at_k")
+    if hit_at_k is None:
+        return f"N/A ({status})"
+    bucket = hit_at_k[k_key]
+    total = split_data["num_questions"]
+    rate = bucket[f"{metric_prefix}_hit_rate"]
+    hits = bucket[f"{metric_prefix}_hits"]
+    return f"{rate:.4f} ({hits}/{total})"
+
+
+def _format_latency_cell(split_data: dict[str, Any], status: str) -> str:
+    lat = split_data.get("retrieval_latency_ms") or {}
+    if lat.get("p50") is None or lat.get("p95") is None:
+        return f"N/A ({status})"
+    return f"{lat['p50']:.2f} ms / {lat['p95']:.2f} ms"
+
+
 def render_markdown_summary(report: dict[str, Any]) -> str:
-    """Format the evaluation report into Markdown summary tables."""
+    """Format the evaluation report into Markdown summary and comparison tables."""
     rag = report["rag"]
     router = report["router"]
-    top_k = rag["top_k"]
-    hit_k = rag["hit_at_k"][f"@{top_k}"]
-    hit_1 = rag["hit_at_k"]["@1"]
 
     faithfulness_val = (
         f"{rag['faithfulness']['mean_score']:.4f}"
@@ -282,32 +485,50 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         f"# IntelliDesk Evaluation Report ({report['timestamp']})",
         "",
         f"- **Ollama URL:** `{report['ollama_url']}` (reachable: `{report['ollama_available']}`)",
+        f"- **Embed Model (Ollama):** `{report.get('embed_model', DEFAULT_OLLAMA_EMBED_MODEL)}`",
         f"- **Judge Model:** `{rag['faithfulness']['judge_model']}`",
         f"- **Answer Model:** `{rag['faithfulness']['answer_model']}`",
         f"- **Router Model:** `{router['model']}`",
+        f"- **Corpus:** `{rag['num_pdfs']}` PDFs, `{rag['num_questions']}` questions",
         "",
-        "## Summary Metrics",
+        "## RAG Retrieval Comparison (Easy vs Hard)",
         "",
-        "| Suite | Metric | Value |",
-        "|---|---|---|",
-        f"| RAG ({rag['num_questions']} Qs / {rag['num_pdfs']} PDFs) | `doc_hit@1` | "
-        f"{hit_1['doc_hit_rate']:.4f} ({hit_1['doc_hits']}/{rag['num_questions']}) |",
-        f"| RAG ({rag['num_questions']} Qs / {rag['num_pdfs']} PDFs) | `page_hit@1` | "
-        f"{hit_1['page_hit_rate']:.4f} ({hit_1['page_hits']}/{rag['num_questions']}) |",
-        f"| RAG ({rag['num_questions']} Qs / {rag['num_pdfs']} PDFs) | `doc_hit@{top_k}` | "
-        f"{hit_k['doc_hit_rate']:.4f} ({hit_k['doc_hits']}/{rag['num_questions']}) |",
-        f"| RAG ({rag['num_questions']} Qs / {rag['num_pdfs']} PDFs) | `page_hit@{top_k}` | "
-        f"{hit_k['page_hit_rate']:.4f} ({hit_k['page_hits']}/{rag['num_questions']}) |",
-        "| RAG Retrieval Latency | `p50` / `p95` | "
-        f"{rag['retrieval_latency_ms']['p50']:.2f} ms / "
-        f"{rag['retrieval_latency_ms']['p95']:.2f} ms |",
-        f"| RAG Answer Faithfulness | Mean Judge Score | {faithfulness_val} |",
-        f"| RAG End-to-End Latency | `p50` / `p95` | {e2e_p50} / {e2e_p95} |",
-        f"| Router ({router['num_queries']} queries) | Accuracy | {router_acc} |",
-        "",
-        "## Router Confusion Matrix (Rows = Expected, Cols = Predicted)",
-        "",
+        "| Embedder | Model | Split | Questions | `doc_hit@1` | `page_hit@1` | "
+        "`doc_hit@5` | `page_hit@5` | Retrieval `p50` / `p95` |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|",
     ]
+
+    for embedder_key, embed_rep in rag["embedders"].items():
+        status = embed_rep["status"]
+        model_label = embed_rep["embed_model"]
+        for split_name in ("easy", "hard"):
+            split_data = embed_rep["splits"][split_name]
+            lines.append(
+                f"| `{embedder_key}` | `{model_label}` | `{split_name}` | "
+                f"{split_data['num_questions']} | "
+                f"{_format_hit_cell(split_data, '@1', 'doc', status)} | "
+                f"{_format_hit_cell(split_data, '@1', 'page', status)} | "
+                f"{_format_hit_cell(split_data, '@5', 'doc', status)} | "
+                f"{_format_hit_cell(split_data, '@5', 'page', status)} | "
+                f"{_format_latency_cell(split_data, status)} |"
+            )
+
+    lines.extend(
+        [
+            "",
+            "## Summary Metrics",
+            "",
+            "| Suite | Metric | Value |",
+            "|---|---|---|",
+            f"| RAG Answer Faithfulness ({rag['faithfulness']['embedder']}) | "
+            f"Mean Judge Score | {faithfulness_val} |",
+            f"| RAG End-to-End Latency | `p50` / `p95` | {e2e_p50} / {e2e_p95} |",
+            f"| Router ({router['num_queries']} queries) | Accuracy | {router_acc} |",
+            "",
+            "## Router Confusion Matrix (Rows = Expected, Cols = Predicted)",
+            "",
+        ]
+    )
 
     if router["confusion_matrix"] is None:
         lines.append(f"_Skipped: `{router['status']}`._")
@@ -324,6 +545,15 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _resolve_embedders(choice: str) -> tuple[str, ...]:
+    normalized = choice.strip().lower()
+    if normalized == "both":
+        return EMBEDDER_ORDER
+    if normalized in {"hash", "ollama"}:
+        return (normalized,)
+    raise ValueError(f"Unsupported --embedder choice: {choice!r}")
+
+
 async def run_eval(
     *,
     top_k: int = RETRIEVAL_TOP_K,
@@ -331,6 +561,8 @@ async def run_eval(
     judge_model: str | None = None,
     answer_model: str | None = None,
     router_model: str | None = None,
+    embed_model: str | None = None,
+    embedder: str = "both",
     skip_llm: bool = False,
     results_dir: Path = RESULTS_DIR,
 ) -> tuple[dict[str, Any], Path, Path]:
@@ -338,6 +570,8 @@ async def run_eval(
     resolved_judge = judge_model or os.getenv("EVAL_JUDGE_MODEL", OLLAMA_MODEL)
     resolved_answer = answer_model or os.getenv("EVAL_ANSWER_MODEL", OLLAMA_MODEL)
     resolved_router = router_model or os.getenv("EVAL_ROUTER_MODEL", OLLAMA_MODEL)
+    resolved_embed = embed_model or os.getenv("EVAL_EMBED_MODEL", DEFAULT_OLLAMA_EMBED_MODEL)
+    selected_embedders = _resolve_embedders(embedder)
 
     if skip_llm:
         ollama_available = False
@@ -351,6 +585,9 @@ async def run_eval(
         ollama_url=ollama_url,
         answer_model=resolved_answer,
         judge_model=resolved_judge,
+        embed_model=resolved_embed,
+        available_models=available_models,
+        embedders=selected_embedders,
     )
     router_report = await evaluate_router(
         ollama_available=ollama_available,
@@ -364,6 +601,7 @@ async def run_eval(
         "ollama_url": ollama_url,
         "ollama_available": ollama_available,
         "available_models": available_models,
+        "embed_model": resolved_embed,
         "rag": rag_report,
         "router": router_report,
     }
@@ -385,6 +623,17 @@ def main() -> None:
     parser.add_argument("--judge-model", default=None, help="Judge model for faithfulness.")
     parser.add_argument("--answer-model", default=None, help="Answer model for RAG generation.")
     parser.add_argument("--router-model", default=None, help="Model for router classification.")
+    parser.add_argument(
+        "--embed-model",
+        default=None,
+        help="Ollama embedding model (defaults to nomic-embed-text).",
+    )
+    parser.add_argument(
+        "--embedder",
+        choices=("both", "hash", "ollama"),
+        default="both",
+        help="Which embedding backend(s) to evaluate.",
+    )
     parser.add_argument("--skip-llm", action="store_true", help="Skip Ollama-backed eval steps.")
     args = parser.parse_args()
 
@@ -395,6 +644,8 @@ def main() -> None:
             judge_model=args.judge_model,
             answer_model=args.answer_model,
             router_model=args.router_model,
+            embed_model=args.embed_model,
+            embedder=args.embedder,
             skip_llm=args.skip_llm,
         )
     )

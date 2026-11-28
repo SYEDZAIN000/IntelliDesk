@@ -57,6 +57,37 @@ def compute_hit_at_k(
     return doc_hit, page_hit
 
 
+def summarize_retrieval_hits(
+    records: list[dict[str, Any]],
+    ks: tuple[int, ...] = (1, 5),
+) -> dict[str, Any]:
+    """Aggregate doc_hit@k, page_hit@k, and retrieval latency percentiles for a slice."""
+    total = len(records)
+    latencies = [float(r["retrieval_ms"]) for r in records if r.get("retrieval_ms") is not None]
+    hit_summary: dict[str, Any] = {}
+    for k_val in sorted(set(ks)):
+        key = f"@{k_val}"
+        doc_hits = sum(1 for r in records if (r.get("hits") or {}).get(key, {}).get("doc"))
+        page_hits = sum(1 for r in records if (r.get("hits") or {}).get(key, {}).get("page"))
+        hit_summary[key] = {
+            "doc_hit_rate": round(doc_hits / total, 4) if total else 0.0,
+            "page_hit_rate": round(page_hits / total, 4) if total else 0.0,
+            "doc_hits": doc_hits,
+            "page_hits": page_hits,
+        }
+
+    p50 = percentile(latencies, 50)
+    p95 = percentile(latencies, 95)
+    return {
+        "num_questions": total,
+        "hit_at_k": hit_summary,
+        "retrieval_latency_ms": {
+            "p50": round(p50, 3) if p50 is not None else None,
+            "p95": round(p95, 3) if p95 is not None else None,
+        },
+    }
+
+
 def build_confusion_matrix(
     records: list[dict[str, str]],
     labels: tuple[str, ...],

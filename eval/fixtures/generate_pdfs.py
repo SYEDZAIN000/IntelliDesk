@@ -1,8 +1,13 @@
-"""Generate the 3 multi-page sample PDFs used by the IntelliDesk evaluation suite."""
+"""Generate the 5 multi-page sample PDFs (3 target + 2 distractors) for IntelliDesk evals."""
 
 from pathlib import Path
 
 PDF_DIR = Path(__file__).resolve().parent / "pdfs"
+
+DISTRACTOR_PDFS: tuple[str, ...] = (
+    "legacy_v1_gateway_notes.pdf",
+    "partner_benchmark_report_2025.pdf",
+)
 
 SAMPLE_DOCUMENTS: dict[str, list[list[str]]] = {
     "intellidesk_architecture.pdf": [
@@ -101,6 +106,62 @@ SAMPLE_DOCUMENTS: dict[str, list[list[str]]] = {
             "Engineering targets reducing tail p95 API latency below 150 milliseconds by year end.",
         ],
     ],
+    "legacy_v1_gateway_notes.pdf": [
+        [
+            "Legacy v1 Gateway Notes - Page 1: Deprecated HTTP Server and Token Auth",
+            "The deprecated v1 gateway listened on 0.0.0.0 port 8080 behind an internal proxy.",
+            "Legacy endpoints accepted X-Legacy-Token headers without Bearer validation.",
+            "Older CORS rules enabled allow_credentials and allowed PUT and DELETE methods.",
+        ],
+        [
+            "Legacy v1 Gateway Notes - Page 2: Older 3-Agent Pipeline and FAISS Index",
+            "Version 1 routed requests across three bots: doc_bot, lint_bot, and sql_bot.",
+            "Legacy routing ran at temperature 0.7 with a 25 step recursion cap.",
+            "The deprecated FAISS pipeline used chunk size 512, overlap 64, and top 3 results.",
+        ],
+        [
+            "Legacy v1 Gateway Notes - Page 3: Deprecated File Limits and Storage",
+            "Legacy v1 uploads capped PDF documents at 10 MB and spreadsheets at 25 MB.",
+            "Text uploads were restricted to 2 MB, streamed in 32 KB buffers under a 100 MB cap.",
+            "Version 1 kept original client filenames on disk and skipped UTF-8 validation.",
+        ],
+        [
+            "Legacy v1 Gateway Notes - Page 4: Older Inference Host and Audit Retention",
+            "Version 1 queried an Ollama daemon on port 11435 running llama3.1:8b with a "
+            "30s timeout.",
+            "All responses returned buffered application/json payloads without token streaming.",
+            "Deprecated v1 policy kept audit logs for 30 days and rotated keys within 60 minutes.",
+        ],
+    ],
+    "partner_benchmark_report_2025.pdf": [
+        [
+            "Partner Benchmark Report 2025 - Page 1: Annual Revenue and Account Footprint",
+            "External benchmark peers reported 3.15 million USD in annual recurring revenue "
+            "across 98 accounts.",
+            "Peer gross retention averaged 91.2 percent while EMEA bookings expanded 19 percent.",
+            "Average contract value in the 2025 cohort increased 8 percent year over year.",
+        ],
+        [
+            "Partner Benchmark Report 2025 - Page 2: Latency and Cluster Telemetry",
+            "Peer median p50 API latency measured 78 milliseconds across regional gateways.",
+            "Tail p95 API latency reached 310 milliseconds during batch ingestion peaks.",
+            "Benchmark availability averaged 99.72 percent with 84 percent GPU cluster load.",
+        ],
+        [
+            "Partner Benchmark Report 2025 - Page 3: Support Volume and Resolution Mix",
+            "Partner support teams closed 890 tickets in 2025 with a 34 minute median turnaround.",
+            "Category shares were 45 percent document lookup, 25 percent code analysis, "
+            "20 percent metrics, and 10 percent comparison.",
+            "Static FAQ links lowered repeat documentation inquiries by 18 percent.",
+        ],
+        [
+            "Partner Benchmark Report 2025 - Page 4: 2026 Peer Infrastructure Outlook",
+            "Peer engineering teams evaluated Milvus and Qdrant alongside quarterly full "
+            "re-indexing.",
+            "Project-level access lists were prioritized ahead of global rate limits.",
+            "Partner benchmarks targeted bringing tail p95 latency under 220 milliseconds.",
+        ],
+    ],
 }
 
 
@@ -174,7 +235,7 @@ def build_multipage_pdf(pages: list[list[str]]) -> bytes:
 
 
 def generate_all_pdfs(output_dir: Path | None = None) -> list[Path]:
-    """Write all 3 sample PDFs to output_dir and return their paths."""
+    """Write all 5 sample PDFs (3 target + 2 distractors) to output_dir and return their paths."""
     target_dir = output_dir or PDF_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []

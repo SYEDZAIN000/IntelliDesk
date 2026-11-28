@@ -1,0 +1,97 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 370 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Legacy v1 Gateway Notes - Page 1: Deprecated HTTP Server and Token Auth) Tj
+T* (The deprecated v1 gateway listened on 0.0.0.0 port 8080 behind an internal proxy.) Tj
+T* (Legacy endpoints accepted X-Legacy-Token headers without Bearer validation.) Tj
+T* (Older CORS rules enabled allow_credentials and allowed PUT and DELETE methods.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 361 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Legacy v1 Gateway Notes - Page 2: Older 3-Agent Pipeline and FAISS Index) Tj
+T* (Version 1 routed requests across three bots: doc_bot, lint_bot, and sql_bot.) Tj
+T* (Legacy routing ran at temperature 0.7 with a 25 step recursion cap.) Tj
+T* (The deprecated FAISS pipeline used chunk size 512, overlap 64, and top 3 results.) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 368 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Legacy v1 Gateway Notes - Page 3: Deprecated File Limits and Storage) Tj
+T* (Legacy v1 uploads capped PDF documents at 10 MB and spreadsheets at 25 MB.) Tj
+T* (Text uploads were restricted to 2 MB, streamed in 32 KB buffers under a 100 MB cap.) Tj
+T* (Version 1 kept original client filenames on disk and skipped UTF-8 validation.) Tj
+ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 393 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Legacy v1 Gateway Notes - Page 4: Older Inference Host and Audit Retention) Tj
+T* (Version 1 queried an Ollama daemon on port 11435 running llama3.1:8b with a 30s timeout.) Tj
+T* (All responses returned buffered application/json payloads without token streaming.) Tj
+T* (Deprecated v1 policy kept audit logs for 30 days and rotated keys within 60 minutes.) Tj
+ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000134 00000 n 
+0000000204 00000 n 
+0000000330 00000 n 
+0000000750 00000 n 
+0000000876 00000 n 
+0000001287 00000 n 
+0000001413 00000 n 
+0000001831 00000 n 
+0000001959 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+2403
+%%EOF

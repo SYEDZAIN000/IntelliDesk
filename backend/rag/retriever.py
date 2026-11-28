@@ -13,6 +13,7 @@ from backend.config import (
     CHROMA_PERSIST_DIR,
     CHUNK_OVERLAP,
     CHUNK_SIZE,
+    DEFAULT_OLLAMA_EMBED_MODEL,
     OLLAMA_BASE_URL,
     OLLAMA_EMBED_MODEL,
     RETRIEVAL_TOP_K,
@@ -69,7 +70,8 @@ def get_ephemeral_chroma_client():
     return chromadb.EphemeralClient()
 
 
-def _build_local_embedding_function():
+def build_local_embedding_function():
+    """Build ChromaDB embedding function using the deterministic offline hash embedder."""
     from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
     class LocalHashEmbeddingFunction(EmbeddingFunction[Documents]):
@@ -95,26 +97,30 @@ def _build_local_embedding_function():
     return LocalHashEmbeddingFunction()
 
 
-def _build_ollama_embedding_function(base_url: str, model: str):
+def build_ollama_embedding_function(base_url: str, model: str):
+    """Build ChromaDB embedding function backed by Ollama's `/api/embed` endpoint."""
     from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
     class OllamaEmbeddingFunction(EmbeddingFunction[Documents]):
         """Embedding function backed by Ollama's local /api/embed endpoint."""
 
         def __init__(self, ollama_url: str, embed_model: str) -> None:
-            self._ollama_url = ollama_url
+            self._ollama_url = ollama_url.rstrip("/")
             self._embed_model = embed_model
 
         def __call__(self, input: Documents) -> Embeddings:
+            docs = list(input)
+            if not docs:
+                return []
             with httpx.Client(timeout=60) as client:
                 response = client.post(
                     f"{self._ollama_url}/api/embed",
-                    json={"model": self._embed_model, "input": list(input)},
+                    json={"model": self._embed_model, "input": docs},
                 )
                 response.raise_for_status()
                 data = response.json()
             embeddings = data.get("embeddings")
-            if not isinstance(embeddings, list):
+            if not isinstance(embeddings, list) or len(embeddings) != len(docs):
                 raise RuntimeError("Invalid embeddings payload returned by Ollama.")
             return embeddings
 
@@ -135,11 +141,33 @@ def _build_ollama_embedding_function(base_url: str, model: str):
     return OllamaEmbeddingFunction(base_url, model)
 
 
+def get_embedding_function(
+    backend: str = "auto",
+    *,
+    ollama_url: str = OLLAMA_BASE_URL,
+    embed_model: str = OLLAMA_EMBED_MODEL,
+):
+    """Return a ChromaDB embedding function for `'hash'`, `'ollama'`, or `'auto'`."""
+    normalized = backend.strip().lower()
+    if normalized == "hash":
+        return build_local_embedding_function()
+    if normalized == "ollama":
+        resolved_model = (embed_model or DEFAULT_OLLAMA_EMBED_MODEL).strip()
+        return build_ollama_embedding_function(ollama_url, resolved_model)
+    if normalized == "auto":
+        if embed_model.strip():
+            return build_ollama_embedding_function(ollama_url, embed_model.strip())
+        return build_local_embedding_function()
+    raise ValueError(f"Unsupported embedding backend: {backend!r}")
+
+
 def default_embedding_function():
     """Select Ollama embeddings if configured, otherwise an offline hash embedder."""
-    if OLLAMA_EMBED_MODEL:
-        return _build_ollama_embedding_function(OLLAMA_BASE_URL, OLLAMA_EMBED_MODEL)
-    return _build_local_embedding_function()
+    return get_embedding_function(
+        "auto",
+        ollama_url=OLLAMA_BASE_URL,
+        embed_model=OLLAMA_EMBED_MODEL,
+    )
 
 
 def sanitize_extracted_text(text: str) -> str:

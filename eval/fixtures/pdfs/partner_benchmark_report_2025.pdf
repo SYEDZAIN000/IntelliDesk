@@ -1,0 +1,97 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 399 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Partner Benchmark Report 2025 - Page 1: Annual Revenue and Account Footprint) Tj
+T* (External benchmark peers reported 3.15 million USD in annual recurring revenue across 98 accounts.) Tj
+T* (Peer gross retention averaged 91.2 percent while EMEA bookings expanded 19 percent.) Tj
+T* (Average contract value in the 2025 cohort increased 8 percent year over year.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 366 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Partner Benchmark Report 2025 - Page 2: Latency and Cluster Telemetry) Tj
+T* (Peer median p50 API latency measured 78 milliseconds across regional gateways.) Tj
+T* (Tail p95 API latency reached 310 milliseconds during batch ingestion peaks.) Tj
+T* (Benchmark availability averaged 99.72 percent with 84 percent GPU cluster load.) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 413 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Partner Benchmark Report 2025 - Page 3: Support Volume and Resolution Mix) Tj
+T* (Partner support teams closed 890 tickets in 2025 with a 34 minute median turnaround.) Tj
+T* (Category shares were 45 percent document lookup, 25 percent code analysis, 20 percent metrics, and 10 percent comparison.) Tj
+T* (Static FAQ links lowered repeat documentation inquiries by 18 percent.) Tj
+ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 374 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Partner Benchmark Report 2025 - Page 4: 2026 Peer Infrastructure Outlook) Tj
+T* (Peer engineering teams evaluated Milvus and Qdrant alongside quarterly full re-indexing.) Tj
+T* (Project-level access lists were prioritized ahead of global rate limits.) Tj
+T* (Partner benchmarks targeted bringing tail p95 latency under 220 milliseconds.) Tj
+ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000134 00000 n 
+0000000204 00000 n 
+0000000330 00000 n 
+0000000779 00000 n 
+0000000905 00000 n 
+0000001321 00000 n 
+0000001447 00000 n 
+0000001910 00000 n 
+0000002038 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+2463
+%%EOF
