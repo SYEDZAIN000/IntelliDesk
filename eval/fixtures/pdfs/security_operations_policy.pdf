@@ -1,0 +1,97 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 367 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Security Operations Policy - Page 1: File Upload Limits and Streaming) Tj
+T* (PDF uploads are capped at MAX_PDF_SIZE_MB 20 MB while spreadsheets allow 50 MB.) Tj
+T* (Plain text and source code uploads are capped at MAX_TEXT_SIZE_MB 5 MB.) Tj
+T* (Incoming uploads stream in 64 KB chunks and enforce a 500 MB total directory quota.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 387 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Security Operations Policy - Page 2: Magic Bytes and Filename Sanitization) Tj
+T* (Every PDF upload must begin with the %PDF- magic header before acceptance.) Tj
+T* (XLSX files must begin with PK zip headers and text files must decode cleanly as UTF-8.) Tj
+T* (Filenames strip directory traversal paths and store on disk under random UUID hex names.) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 421 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Security Operations Policy - Page 3: Prompt Injection and Role Hardening) Tj
+T* (Client conversation history only permits user and assistant roles via Pydantic Literal validation.) Tj
+T* (Any client-supplied system role or unexpected extra JSON field is rejected with HTTP 422.) Tj
+T* (Closing <retrieved_document> tags inside untrusted documents are HTML-escaped prior to prompting.) Tj
+ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 370 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(Security Operations Policy - Page 4: Incident Response and Key Rotation) Tj
+T* (Suspected INTELLIDESK_API_KEY leaks require credential rotation within 15 minutes.) Tj
+T* (Security audit logs must be retained for 90 days in immutable append-only storage.) Tj
+T* (Non-loopback deployments without an API key fail closed with HTTP 401.) Tj
+ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000134 00000 n 
+0000000204 00000 n 
+0000000330 00000 n 
+0000000747 00000 n 
+0000000873 00000 n 
+0000001310 00000 n 
+0000001436 00000 n 
+0000001907 00000 n 
+0000002035 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+2456
+%%EOF

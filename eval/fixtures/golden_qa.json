@@ -1,0 +1,212 @@
+[
+  {
+    "id": "qa-01",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 1,
+    "question": "What default host address and port does IntelliDesk's FastAPI gateway bind to?",
+    "expected_answer": "IntelliDesk binds by default to 127.0.0.1 on port 8000."
+  },
+  {
+    "id": "qa-02",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 1,
+    "question": "Which HTTP headers and middleware settings protect the FastAPI gateway?",
+    "expected_answer": "Protected endpoints require X-API-Key or Authorization Bearer tokens via require_api_key, and CORS disables allow_credentials while restricting methods to GET, POST, and OPTIONS."
+  },
+  {
+    "id": "qa-03",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 2,
+    "question": "What four specialized agents does the LangGraph orchestrator route across?",
+    "expected_answer": "The four agents are pdf_qa, code_review, data_analysis, and debate."
+  },
+  {
+    "id": "qa-04",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 2,
+    "question": "What temperature and maximum recursion limit are configured for LangGraph intent routing?",
+    "expected_answer": "Intent routing runs with temperature 0, wraps input in <user_query> tags, and enforces a maximum recursion limit of 10 steps."
+  },
+  {
+    "id": "qa-05",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 3,
+    "question": "What CHUNK_SIZE, CHUNK_OVERLAP, and RETRIEVAL_TOP_K values does ChromaDB RAG use?",
+    "expected_answer": "ChromaDB RAG uses CHUNK_SIZE 1000, CHUNK_OVERLAP 200, and RETRIEVAL_TOP_K 5."
+  },
+  {
+    "id": "qa-06",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 3,
+    "question": "How does the RAG pipeline guard against indirect prompt injection from retrieved chunks?",
+    "expected_answer": "Retrieved chunks are wrapped inside <retrieved_document> delimiters."
+  },
+  {
+    "id": "qa-07",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 4,
+    "question": "Which local Ollama endpoint URL and default model does IntelliDesk target?",
+    "expected_answer": "Ollama is targeted at http://localhost:11434 using the qwen3:8b model."
+  },
+  {
+    "id": "qa-08",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 4,
+    "question": "What HTTP timeout and content media type are used for chat inference and streaming?",
+    "expected_answer": "Synchronous chat uses a 120 second timeout via httpx.AsyncClient, and streaming returns text/plain responses."
+  },
+  {
+    "id": "qa-09",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 1,
+    "question": "Is allow_credentials enabled on IntelliDesk's CORS middleware?",
+    "expected_answer": "No, CORS middleware disables allow_credentials."
+  },
+  {
+    "id": "qa-10",
+    "pdf": "intellidesk_architecture.pdf",
+    "source_page": 3,
+    "question": "Are PDFs extracted as a single block or page by page before chunking?",
+    "expected_answer": "Uploaded PDFs are extracted page by page before splitting into chunks."
+  },
+  {
+    "id": "qa-11",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 1,
+    "question": "What are the upload size limits for PDFs, spreadsheets, and text/code files?",
+    "expected_answer": "PDFs are capped at 20 MB, spreadsheets at 50 MB, and plain text/source code at 5 MB."
+  },
+  {
+    "id": "qa-12",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 1,
+    "question": "What streaming chunk size and total upload directory quota are enforced?",
+    "expected_answer": "Uploads stream in 64 KB chunks and enforce a 500 MB total directory quota."
+  },
+  {
+    "id": "qa-13",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 2,
+    "question": "Which magic-byte headers are required for PDF and XLSX uploads?",
+    "expected_answer": "PDFs must start with %PDF- and XLSX files must start with PK zip headers."
+  },
+  {
+    "id": "qa-14",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 2,
+    "question": "How are uploaded filenames sanitized and stored on disk?",
+    "expected_answer": "Filenames strip directory traversal paths and files are stored under random UUID hex names."
+  },
+  {
+    "id": "qa-15",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 3,
+    "question": "Which conversation roles are allowed in ChatRequest and what happens if system role is passed?",
+    "expected_answer": "Only user and assistant roles are permitted; client-supplied system roles or extra fields are rejected with HTTP 422."
+  },
+  {
+    "id": "qa-16",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 3,
+    "question": "How are closing <retrieved_document> tags handled inside untrusted documents?",
+    "expected_answer": "Closing <retrieved_document> tags inside untrusted documents are HTML-escaped prior to prompting."
+  },
+  {
+    "id": "qa-17",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 4,
+    "question": "How quickly must INTELLIDESK_API_KEY be rotated after a suspected leak?",
+    "expected_answer": "Suspected INTELLIDESK_API_KEY leaks require credential rotation within 15 minutes."
+  },
+  {
+    "id": "qa-18",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 4,
+    "question": "How long are security audit logs retained and how do unauthenticated non-loopback hosts behave?",
+    "expected_answer": "Audit logs are retained for 90 days, and non-loopback deployments without an API key fail closed with HTTP 401."
+  },
+  {
+    "id": "qa-19",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 2,
+    "question": "What character encoding validation is required for uploaded text files?",
+    "expected_answer": "Text files must decode cleanly as UTF-8."
+  },
+  {
+    "id": "qa-20",
+    "pdf": "security_operations_policy.pdf",
+    "source_page": 1,
+    "question": "What is the MAX_TEXT_SIZE_MB limit for source code uploads?",
+    "expected_answer": "Plain text and source code uploads are capped at MAX_TEXT_SIZE_MB 5 MB."
+  },
+  {
+    "id": "qa-21",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 1,
+    "question": "What was IntelliDesk's Q3 annual recurring revenue and enterprise account count?",
+    "expected_answer": "Q3 ARR reached 4.82 million USD across 142 enterprise accounts."
+  },
+  {
+    "id": "qa-22",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 1,
+    "question": "What were gross customer retention, APAC growth, and average contract value growth in Q3?",
+    "expected_answer": "Gross retention was 96.4 percent, APAC bookings grew 28 percent, and average contract value rose 14 percent."
+  },
+  {
+    "id": "qa-23",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 2,
+    "question": "What were the median p50 and tail p95 API latencies in Q3?",
+    "expected_answer": "Median p50 API latency was 42 milliseconds and tail p95 latency was 185 milliseconds."
+  },
+  {
+    "id": "qa-24",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 2,
+    "question": "What platform uptime and average GPU cluster utilization were recorded in Q3?",
+    "expected_answer": "Platform uptime achieved 99.94 percent and GPU cluster utilization averaged 67 percent."
+  },
+  {
+    "id": "qa-25",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 3,
+    "question": "How many support tickets were handled in Q3 and what was the median resolution time?",
+    "expected_answer": "Support handled 1240 tickets in Q3 with a median resolution time of 19 minutes."
+  },
+  {
+    "id": "qa-26",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 3,
+    "question": "What was the Q3 support ticket percentage breakdown across the four agents?",
+    "expected_answer": "PDF QA was 38 percent, code review 27 percent, data analysis 22 percent, and debate 13 percent."
+  },
+  {
+    "id": "qa-27",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 3,
+    "question": "By how much did automated RAG citations reduce repeat documentation questions?",
+    "expected_answer": "Automated RAG citations reduced repeat documentation questions by 31 percent."
+  },
+  {
+    "id": "qa-28",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 4,
+    "question": "What storage backend evaluation and indexing improvements are planned for Q4?",
+    "expected_answer": "Q4 priorities include PGVector storage evaluation and incremental batch PDF re-indexing."
+  },
+  {
+    "id": "qa-29",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 4,
+    "question": "What tail p95 API latency target does engineering aim to hit in Q4?",
+    "expected_answer": "Engineering targets reducing tail p95 API latency below 150 milliseconds by year end."
+  },
+  {
+    "id": "qa-30",
+    "pdf": "quarterly_analytics_report.pdf",
+    "source_page": 4,
+    "question": "Which workspace security features are included in the Q4 engineering roadmap?",
+    "expected_answer": "Role-based access control per workspace will ship alongside per-tenant usage quotas."
+  }
+]

@@ -1,0 +1,97 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 406 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(IntelliDesk Architecture Guide - Page 1: FastAPI Gateway and Authentication) Tj
+T* (IntelliDesk exposes a FastAPI HTTP gateway bound by default to 127.0.0.1 on port 8000.) Tj
+T* (Protected endpoints require X-API-Key or Authorization Bearer tokens via require_api_key.) Tj
+T* (CORS middleware disables allow_credentials and restricts methods to GET, POST, and OPTIONS.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 404 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(IntelliDesk Architecture Guide - Page 2: LangGraph Multi-Agent Orchestrator) Tj
+T* (The LangGraph orchestrator routes queries across four agents: pdf_qa, code_review, data_analysis, and debate.) Tj
+T* (Intent routing runs with temperature 0 and wraps user text in <user_query> tags.) Tj
+T* (Graph execution enforces a maximum recursion limit of 10 steps per request.) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 402 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(IntelliDesk Architecture Guide - Page 3: ChromaDB RAG Pipeline) Tj
+T* (Uploaded PDFs are extracted page by page and split with CHUNK_SIZE 1000 and CHUNK_OVERLAP 200.) Tj
+T* (Vector search retrieves the top 5 matching chunks controlled by RETRIEVAL_TOP_K.) Tj
+T* (Retrieved chunks are wrapped in <retrieved_document> delimiters to prevent indirect prompt injection.) Tj
+ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 400 >>
+stream
+BT
+/F1 11 Tf
+50 740 Td
+16 TL
+(IntelliDesk Architecture Guide - Page 4: Ollama Local Inference and Streaming) Tj
+T* (Local LLM inference targets Ollama at http://localhost:11434 using model qwen3:8b.) Tj
+T* (Synchronous chat requests apply a 120 second HTTP timeout via httpx.AsyncClient.) Tj
+T* (The streaming endpoint returns text/plain responses compatible with incremental token streaming.) Tj
+ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000134 00000 n 
+0000000204 00000 n 
+0000000330 00000 n 
+0000000786 00000 n 
+0000000912 00000 n 
+0000001366 00000 n 
+0000001492 00000 n 
+0000001944 00000 n 
+0000002072 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+2523
+%%EOF
