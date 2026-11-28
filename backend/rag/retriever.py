@@ -112,7 +112,7 @@ def build_ollama_embedding_function(base_url: str, model: str):
             docs = list(input)
             if not docs:
                 return []
-            with httpx.Client(timeout=60) as client:
+            with httpx.Client(timeout=120) as client:
                 response = client.post(
                     f"{self._ollama_url}/api/embed",
                     json={"model": self._embed_model, "input": docs},

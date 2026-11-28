@@ -10,14 +10,19 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from fastapi import HTTPException
 
 from backend.agents.router import VALID_ROUTES, classify_query
 from backend.config import (
     CHUNK_OVERLAP,
     CHUNK_SIZE,
     DEFAULT_OLLAMA_EMBED_MODEL,
+    EVAL_ANSWER_MODEL,
+    EVAL_JUDGE_MODEL,
+    EVAL_ROUTER_MODEL,
     OLLAMA_BASE_URL,
     OLLAMA_MODEL,
+    OLLAMA_ROUTER_MODEL,
     RETRIEVAL_TOP_K,
 )
 from backend.rag.retriever import (
@@ -33,6 +38,7 @@ from eval.metrics import (
     generate_grounded_answer,
     judge_faithfulness,
     percentile,
+    sample_balanced_questions,
     summarize_retrieval_hits,
 )
 
@@ -45,7 +51,7 @@ RESULTS_DIR = EVAL_DIR / "results"
 EMBEDDER_ORDER: tuple[str, ...] = ("hash", "ollama")
 
 
-async def check_ollama_available(ollama_url: str, timeout: float = 2.0) -> tuple[bool, list[str]]:
+async def check_ollama_available(ollama_url: str, timeout: float = 10.0) -> tuple[bool, list[str]]:
     """Probe Ollama /api/tags to determine if local LLM inference is reachable."""
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -80,6 +86,20 @@ def _ensure_sample_pdfs(pdf_dir: Path = PDF_DIR) -> list[Path]:
     if all(path.exists() for path in expected):
         return expected
     return generate_all_pdfs(pdf_dir)
+
+
+async def _release_ollama_model(ollama_url: str, model_name: str) -> None:
+    """Best-effort unload of an Ollama model (`keep_alive=0`) to free GPU VRAM."""
+    if not model_name:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            await client.post(
+                f"{ollama_url.rstrip('/')}/api/embed",
+                json={"model": model_name, "input": [], "keep_alive": 0},
+            )
+    except (httpx.HTTPError, ValueError):
+        return
 
 
 def _build_skipped_embedder_report(
@@ -233,6 +253,7 @@ async def evaluate_rag(
     embed_model: str = DEFAULT_OLLAMA_EMBED_MODEL,
     available_models: list[str] | None = None,
     embedders: tuple[str, ...] = EMBEDDER_ORDER,
+    faithfulness_samples: int | None = 20,
     pdf_dir: Path = PDF_DIR,
     golden_path: Path = GOLDEN_QA_PATH,
 ) -> dict[str, Any]:
@@ -284,6 +305,7 @@ async def evaluate_rag(
                 )
                 embedder_reports["ollama"] = rep
                 embedder_chunks["ollama"] = chunks_map
+                await _release_ollama_model(ollama_url, embed_model)
         else:
             raise ValueError(f"Unsupported embedder option: {embedder_key!r}")
 
@@ -301,30 +323,40 @@ async def evaluate_rag(
     e2e_latencies_ms: list[float] = []
     faithfulness_scores: list[float] = []
     faithfulness_records: list[dict[str, Any]] = []
+    sampled_items = sample_balanced_questions(golden_items, faithfulness_samples)
+    sampled_easy = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "easy")
+    sampled_hard = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "hard")
+    faithfulness_status = "completed" if ollama_available else "skipped_ollama_unavailable"
+    faithfulness_error: str | None = None
 
     if ollama_available and primary_report.get("status") == "completed":
-        question_lookup = {item["id"]: item for item in golden_items}
-        for rec in primary_report["questions"]:
-            qid = rec["id"]
-            item = question_lookup[qid]
+        rec_lookup = {rec["id"]: rec for rec in primary_report["questions"]}
+        for item in sampled_items:
+            qid = item["id"]
+            rec = rec_lookup[qid]
             chunks = primary_chunks.get(qid, [])[:top_k]
-            t_e2e_start = time.perf_counter()
-            answer = await generate_grounded_answer(
-                item["question"],
-                chunks,
-                answer_model=answer_model,
-                ollama_url=ollama_url,
-            )
-            e2e_ms = rec["retrieval_ms"] + (time.perf_counter() - t_e2e_start) * 1000.0
-            e2e_latencies_ms.append(e2e_ms)
+            try:
+                t_e2e_start = time.perf_counter()
+                answer = await generate_grounded_answer(
+                    item["question"],
+                    chunks,
+                    answer_model=answer_model,
+                    ollama_url=ollama_url,
+                )
+                e2e_ms = rec["retrieval_ms"] + (time.perf_counter() - t_e2e_start) * 1000.0
+                verdict = await judge_faithfulness(
+                    item["question"],
+                    chunks,
+                    answer,
+                    judge_model=judge_model,
+                    ollama_url=ollama_url,
+                )
+            except (HTTPException, httpx.HTTPError, ValueError) as exc:
+                faithfulness_status = "failed_ollama_error"
+                faithfulness_error = str(exc.detail if isinstance(exc, HTTPException) else exc)
+                break
 
-            verdict = await judge_faithfulness(
-                item["question"],
-                chunks,
-                answer,
-                judge_model=judge_model,
-                ollama_url=ollama_url,
-            )
+            e2e_latencies_ms.append(e2e_ms)
             faithfulness_scores.append(verdict["score"])
             faithfulness_records.append(
                 {
@@ -339,6 +371,25 @@ async def evaluate_rag(
     p50_e2e = percentile(e2e_latencies_ms, 50)
     p95_e2e = percentile(e2e_latencies_ms, 95)
 
+    faithfulness_summary: dict[str, Any] = {
+        "status": faithfulness_status,
+        "embedder": primary_key,
+        "judge_model": judge_model,
+        "answer_model": answer_model,
+        "sample_size": len(sampled_items),
+        "completed_samples": len(faithfulness_records),
+        "easy_samples": sampled_easy,
+        "hard_samples": sampled_hard,
+        "mean_score": (
+            round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
+            if faithfulness_scores
+            else None
+        ),
+        "questions": faithfulness_records,
+    }
+    if faithfulness_error:
+        faithfulness_summary["error"] = faithfulness_error
+
     return {
         "status": "completed" if ollama_available else "retrieval_only_ollama_unavailable",
         "num_pdfs": len(pdf_paths),
@@ -349,18 +400,7 @@ async def evaluate_rag(
         "embedders": embedder_reports,
         "hit_at_k": primary_report["hit_at_k"],
         "retrieval_latency_ms": primary_report["retrieval_latency_ms"],
-        "faithfulness": {
-            "status": "completed" if ollama_available else "skipped_ollama_unavailable",
-            "embedder": primary_key,
-            "judge_model": judge_model,
-            "answer_model": answer_model,
-            "mean_score": (
-                round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
-                if faithfulness_scores
-                else None
-            ),
-            "questions": faithfulness_records,
-        },
+        "faithfulness": faithfulness_summary,
         "end_to_end_latency_ms": {
             "p50": round(p50_e2e, 3) if p50_e2e is not None else None,
             "p95": round(p95_e2e, 3) if p95_e2e is not None else None,
@@ -396,11 +436,25 @@ async def evaluate_router(
 
     for item in items:
         t0 = time.perf_counter()
-        predicted = await classify_query(
-            item["query"],
-            base_url=ollama_url,
-            model=router_model,
-        )
+        try:
+            predicted = await classify_query(
+                item["query"],
+                base_url=ollama_url,
+                model=router_model,
+            )
+        except (HTTPException, httpx.HTTPError, ValueError) as exc:
+            err_msg = str(exc.detail if isinstance(exc, HTTPException) else exc)
+            return {
+                "status": "failed_ollama_error",
+                "error": err_msg,
+                "model": router_model,
+                "num_queries": len(items),
+                "correct": None,
+                "accuracy": None,
+                "labels": list(VALID_ROUTES),
+                "confusion_matrix": None,
+                "predictions": predictions,
+            }
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         latencies_ms.append(elapsed_ms)
         is_correct = predicted == item["expected_route"]
@@ -460,20 +514,21 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     rag = report["rag"]
     router = report["router"]
 
+    faith_status = rag["faithfulness"]["status"]
     faithfulness_val = (
         f"{rag['faithfulness']['mean_score']:.4f}"
         if rag["faithfulness"]["mean_score"] is not None
-        else f"N/A ({rag['faithfulness']['status']})"
+        else f"N/A ({faith_status})"
     )
     e2e_p50 = (
         f"{rag['end_to_end_latency_ms']['p50']:.2f} ms"
         if rag["end_to_end_latency_ms"]["p50"] is not None
-        else "N/A (Ollama unavailable)"
+        else f"N/A ({faith_status})"
     )
     e2e_p95 = (
         f"{rag['end_to_end_latency_ms']['p95']:.2f} ms"
         if rag["end_to_end_latency_ms"]["p95"] is not None
-        else "N/A (Ollama unavailable)"
+        else f"N/A ({faith_status})"
     )
     router_acc = (
         f"{router['accuracy']:.4f} ({router['correct']}/{router['num_queries']})"
@@ -513,6 +568,10 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
                 f"{_format_latency_cell(split_data, status)} |"
             )
 
+    sample_size = rag["faithfulness"].get("sample_size", rag["num_questions"])
+    easy_samples = rag["faithfulness"].get("easy_samples", 0)
+    hard_samples = rag["faithfulness"].get("hard_samples", 0)
+
     lines.extend(
         [
             "",
@@ -520,9 +579,11 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
             "",
             "| Suite | Metric | Value |",
             "|---|---|---|",
-            f"| RAG Answer Faithfulness ({rag['faithfulness']['embedder']}) | "
+            f"| RAG Answer Faithfulness ({rag['faithfulness']['embedder']}, "
+            f"{sample_size} Qs: {easy_samples} easy / {hard_samples} hard) | "
             f"Mean Judge Score | {faithfulness_val} |",
-            f"| RAG End-to-End Latency | `p50` / `p95` | {e2e_p50} / {e2e_p95} |",
+            f"| RAG End-to-End Latency ({sample_size} Qs) | `p50` / `p95` | "
+            f"{e2e_p50} / {e2e_p95} |",
             f"| Router ({router['num_queries']} queries) | Accuracy | {router_acc} |",
             "",
             "## Router Confusion Matrix (Rows = Expected, Cols = Predicted)",
@@ -563,14 +624,23 @@ async def run_eval(
     router_model: str | None = None,
     embed_model: str | None = None,
     embedder: str = "both",
+    faithfulness_samples: int | None = 20,
     skip_llm: bool = False,
     results_dir: Path = RESULTS_DIR,
 ) -> tuple[dict[str, Any], Path, Path]:
     """Run the full evaluation suite and persist JSON + Markdown outputs."""
-    resolved_judge = judge_model or os.getenv("EVAL_JUDGE_MODEL", OLLAMA_MODEL)
-    resolved_answer = answer_model or os.getenv("EVAL_ANSWER_MODEL", OLLAMA_MODEL)
-    resolved_router = router_model or os.getenv("EVAL_ROUTER_MODEL", OLLAMA_MODEL)
-    resolved_embed = embed_model or os.getenv("EVAL_EMBED_MODEL", DEFAULT_OLLAMA_EMBED_MODEL)
+    resolved_judge = (
+        judge_model or os.getenv("EVAL_JUDGE_MODEL") or EVAL_JUDGE_MODEL or OLLAMA_MODEL
+    )
+    resolved_answer = (
+        answer_model or os.getenv("EVAL_ANSWER_MODEL") or EVAL_ANSWER_MODEL or OLLAMA_MODEL
+    )
+    resolved_router = (
+        router_model or os.getenv("EVAL_ROUTER_MODEL") or EVAL_ROUTER_MODEL or OLLAMA_ROUTER_MODEL
+    )
+    resolved_embed = (
+        embed_model or os.getenv("EVAL_EMBED_MODEL") or DEFAULT_OLLAMA_EMBED_MODEL
+    )
     selected_embedders = _resolve_embedders(embedder)
 
     if skip_llm:
@@ -588,6 +658,7 @@ async def run_eval(
         embed_model=resolved_embed,
         available_models=available_models,
         embedders=selected_embedders,
+        faithfulness_samples=faithfulness_samples,
     )
     router_report = await evaluate_router(
         ollama_available=ollama_available,
@@ -634,6 +705,12 @@ def main() -> None:
         default="both",
         help="Which embedding backend(s) to evaluate.",
     )
+    parser.add_argument(
+        "--faithfulness-samples",
+        type=int,
+        default=20,
+        help="Balanced easy/hard sample count for faithfulness and E2E latency (default: 20).",
+    )
     parser.add_argument("--skip-llm", action="store_true", help="Skip Ollama-backed eval steps.")
     args = parser.parse_args()
 
@@ -646,6 +723,7 @@ def main() -> None:
             router_model=args.router_model,
             embed_model=args.embed_model,
             embedder=args.embedder,
+            faithfulness_samples=args.faithfulness_samples,
             skip_llm=args.skip_llm,
         )
     )

@@ -8,6 +8,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from backend import config
+from backend.agents.router import classify_query_with_usage
 from backend.graph.orchestrator import run_agent_graph
 from backend.llm.provider import (
     AnthropicProvider,
@@ -84,6 +85,49 @@ def test_router_uses_fast_model_and_agent_uses_strong_model(
     assert result["model"] == "qwen3:8b"
     assert seen_models == ["qwen3:1.7b", "qwen3:8b"]
     assert all(url.endswith("/api/chat") for url in seen_urls)
+
+
+def test_ollama_provider_think_toggle_and_router_disables_thinking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent_bodies: list[dict[str, object]] = []
+
+    class MockResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"message": {"content": "pdf_qa"}, "prompt_eval_count": 5, "eval_count": 1}
+
+    class MockAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockAsyncClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def post(
+            self, url: str, json: dict[str, object], **_: object
+        ) -> MockResponse:
+            sent_bodies.append(json)
+            return MockResponse()
+
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    provider = OllamaProvider()
+    asyncio.run(provider.chat([{"role": "user", "content": "hi"}], model="qwen3:4b"))
+    assert "think" not in sent_bodies[-1]
+
+    asyncio.run(provider.chat([{"role": "user", "content": "hi"}], model="qwen3:4b", think=False))
+    assert sent_bodies[-1]["think"] is False
+
+    route_res = asyncio.run(classify_query_with_usage("Summarize page 2 of the PDF"))
+    assert route_res["route"] == "pdf_qa"
+    assert sent_bodies[-1]["think"] is False
 
 
 def test_anthropic_and_openai_providers_format_requests_and_tier_models(

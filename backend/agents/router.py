@@ -60,7 +60,8 @@ async def classify_query_with_usage(
         messages,
         model=target_model,
         temperature=0,
-        timeout=30.0,
+        think=False,
+        timeout=90.0,
     )
     route = parse_route(llm_resp.content)
     return {

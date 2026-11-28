@@ -1,0 +1,5036 @@
+{
+  "timestamp": "20261128T150227Z",
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_available": true,
+  "available_models": [
+    "nomic-embed-text:latest",
+    "qwen3:0.6b",
+    "qwen3:1.7b",
+    "gemma4:latest",
+    "qwen3:8b",
+    "qwen3:4b"
+  ],
+  "embed_model": "nomic-embed-text",
+  "rag": {
+    "status": "completed",
+    "num_pdfs": 5,
+    "ingested_chunks": 20,
+    "num_questions": 70,
+    "top_k": 5,
+    "primary_embedder": "ollama",
+    "embedders": {
+      "hash": {
+        "status": "completed",
+        "embedder": "hash",
+        "embed_model": "intellidesk_local_hash",
+        "num_pdfs": 5,
+        "ingested_chunks": 20,
+        "num_questions": 70,
+        "hit_at_k": {
+          "@1": {
+            "doc_hit_rate": 0.7571,
+            "page_hit_rate": 0.5857,
+            "doc_hits": 53,
+            "page_hits": 41
+          },
+          "@3": {
+            "doc_hit_rate": 0.9286,
+            "page_hit_rate": 0.7429,
+            "doc_hits": 65,
+            "page_hits": 52
+          },
+          "@5": {
+            "doc_hit_rate": 0.9571,
+            "page_hit_rate": 0.8286,
+            "doc_hits": 67,
+            "page_hits": 58
+          }
+        },
+        "retrieval_latency_ms": {
+          "p50": 5.3,
+          "p95": 8.952
+        },
+        "splits": {
+          "easy": {
+            "num_questions": 30,
+            "hit_at_k": {
+              "@1": {
+                "doc_hit_rate": 0.9,
+                "page_hit_rate": 0.8,
+                "doc_hits": 27,
+                "page_hits": 24
+              },
+              "@3": {
+                "doc_hit_rate": 0.9667,
+                "page_hit_rate": 0.9333,
+                "doc_hits": 29,
+                "page_hits": 28
+              },
+              "@5": {
+                "doc_hit_rate": 1.0,
+                "page_hit_rate": 1.0,
+                "doc_hits": 30,
+                "page_hits": 30
+              }
+            },
+            "retrieval_latency_ms": {
+              "p50": 4.787,
+              "p95": 8.729
+            }
+          },
+          "hard": {
+            "num_questions": 40,
+            "hit_at_k": {
+              "@1": {
+                "doc_hit_rate": 0.65,
+                "page_hit_rate": 0.425,
+                "doc_hits": 26,
+                "page_hits": 17
+              },
+              "@3": {
+                "doc_hit_rate": 0.9,
+                "page_hit_rate": 0.6,
+                "doc_hits": 36,
+                "page_hits": 24
+              },
+              "@5": {
+                "doc_hit_rate": 0.925,
+                "page_hit_rate": 0.7,
+                "doc_hits": 37,
+                "page_hits": 28
+              }
+            },
+            "retrieval_latency_ms": {
+              "p50": 5.521,
+              "p95": 8.911
+            }
+          },
+          "all": {
+            "num_questions": 70,
+            "hit_at_k": {
+              "@1": {
+                "doc_hit_rate": 0.7571,
+                "page_hit_rate": 0.5857,
+                "doc_hits": 53,
+                "page_hits": 41
+              },
+              "@3": {
+                "doc_hit_rate": 0.9286,
+                "page_hit_rate": 0.7429,
+                "doc_hits": 65,
+                "page_hits": 52
+              },
+              "@5": {
+                "doc_hit_rate": 0.9571,
+                "page_hit_rate": 0.8286,
+                "doc_hits": 67,
+                "page_hits": 58
+              }
+            },
+            "retrieval_latency_ms": {
+              "p50": 5.3,
+              "p95": 8.952
+            }
+          }
+        },
+        "questions": [
+          {
+            "id": "qa-01",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 6.843,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-02",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 2.693,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-03",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 3.209,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-04",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 4.154,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-05",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 4.299,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-06",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 4.511,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-07",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 3.537,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-08",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 5.867,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-09",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 5.085,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-10",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 2.688,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-11",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 3.231,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-12",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 3.162,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-13",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 4.485,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-14",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 4.199,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-15",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 4.973,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-16",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 4.936,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-17",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 3.362,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-18",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 3.858,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-19",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 4.637,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-20",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 5.178,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-21",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 5.716,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-22",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 4.595,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-23",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 6.155,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-24",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 5.773,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-25",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 6.191,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-26",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 8.361,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-27",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 9.031,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-28",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 8.001,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": false,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-29",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 5.585,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-30",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 9.229,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-31",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 7.232,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-32",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 8.488,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-33",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 25.177,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-34",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 7.181,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-35",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 5.57,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-36",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 5.308,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-37",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 4.811,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-38",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 4.148,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-39",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 4.198,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-40",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 8.856,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-41",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 4.346,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-42",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 3.568,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-43",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 4.814,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-44",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 3.958,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-45",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 5.502,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-46",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 5.237,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-47",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 5.639,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-48",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 5.28,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-49",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 4.368,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-50",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 5.281,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-51",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 4.069,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-52",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 5.116,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-53",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 5.291,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-54",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 5.829,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-55",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 5.699,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-56",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 5.342,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-57",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 5.805,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-58",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 5.68,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-59",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 5.162,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-60",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 5.491,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-61",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 4.331,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-62",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 5.54,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": false,
+                "page": false
+              },
+              "@5": {
+                "doc": false,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-63",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 7.708,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-64",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 6.111,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": false,
+                "page": false
+              },
+              "@5": {
+                "doc": false,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-65",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 6.342,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": false,
+                "page": false
+              },
+              "@5": {
+                "doc": false,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-66",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 5.846,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": false,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": false
+              }
+            }
+          },
+          {
+            "id": "qa-67",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 5.92,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-68",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 7.156,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-69",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 5.832,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-70",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 9.956,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          }
+        ]
+      },
+      "ollama": {
+        "status": "completed",
+        "embedder": "ollama",
+        "embed_model": "nomic-embed-text",
+        "num_pdfs": 5,
+        "ingested_chunks": 20,
+        "num_questions": 70,
+        "hit_at_k": {
+          "@1": {
+            "doc_hit_rate": 0.9286,
+            "page_hit_rate": 0.8714,
+            "doc_hits": 65,
+            "page_hits": 61
+          },
+          "@3": {
+            "doc_hit_rate": 1.0,
+            "page_hit_rate": 0.9857,
+            "doc_hits": 70,
+            "page_hits": 69
+          },
+          "@5": {
+            "doc_hit_rate": 1.0,
+            "page_hit_rate": 1.0,
+            "doc_hits": 70,
+            "page_hits": 70
+          }
+        },
+        "retrieval_latency_ms": {
+          "p50": 619.553,
+          "p95": 819.404
+        },
+        "splits": {
+          "easy": {
+            "num_questions": 30,
+            "hit_at_k": {
+              "@1": {
+                "doc_hit_rate": 0.9333,
+                "page_hit_rate": 0.9333,
+                "doc_hits": 28,
+                "page_hits": 28
+              },
+              "@3": {
+                "doc_hit_rate": 1.0,
+                "page_hit_rate": 1.0,
+                "doc_hits": 30,
+                "page_hits": 30
+              },
+              "@5": {
+                "doc_hit_rate": 1.0,
+                "page_hit_rate": 1.0,
+                "doc_hits": 30,
+                "page_hits": 30
+              }
+            },
+            "retrieval_latency_ms": {
+              "p50": 693.449,
+              "p95": 829.663
+            }
+          },
+          "hard": {
+            "num_questions": 40,
+            "hit_at_k": {
+              "@1": {
+                "doc_hit_rate": 0.925,
+                "page_hit_rate": 0.825,
+                "doc_hits": 37,
+                "page_hits": 33
+              },
+              "@3": {
+                "doc_hit_rate": 1.0,
+                "page_hit_rate": 0.975,
+                "doc_hits": 40,
+                "page_hits": 39
+              },
+              "@5": {
+                "doc_hit_rate": 1.0,
+                "page_hit_rate": 1.0,
+                "doc_hits": 40,
+                "page_hits": 40
+              }
+            },
+            "retrieval_latency_ms": {
+              "p50": 588.743,
+              "p95": 677.369
+            }
+          },
+          "all": {
+            "num_questions": 70,
+            "hit_at_k": {
+              "@1": {
+                "doc_hit_rate": 0.9286,
+                "page_hit_rate": 0.8714,
+                "doc_hits": 65,
+                "page_hits": 61
+              },
+              "@3": {
+                "doc_hit_rate": 1.0,
+                "page_hit_rate": 0.9857,
+                "doc_hits": 70,
+                "page_hits": 69
+              },
+              "@5": {
+                "doc_hit_rate": 1.0,
+                "page_hit_rate": 1.0,
+                "doc_hits": 70,
+                "page_hits": 70
+              }
+            },
+            "retrieval_latency_ms": {
+              "p50": 619.553,
+              "p95": 819.404
+            }
+          }
+        },
+        "questions": [
+          {
+            "id": "qa-01",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 841.782,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-02",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 789.727,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-03",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 656.809,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-04",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 819.958,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-05",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 686.278,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-06",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 725.038,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-07",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 832.786,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-08",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 807.92,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-09",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 710.366,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-10",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 818.727,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-11",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 657.766,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-12",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 598.645,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-13",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 724.2,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-14",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 581.398,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-15",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 627.434,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-16",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 567.405,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-17",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 738.03,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-18",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 651.82,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-19",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 728.43,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-20",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 825.847,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-21",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 686.79,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-22",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "retrieval_ms": 791.542,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-23",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 700.173,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-24",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "easy",
+            "retrieval_ms": 549.513,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-25",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 491.708,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-26",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 455.999,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-27",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "easy",
+            "retrieval_ms": 700.108,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-28",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 494.925,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-29",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 485.185,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-30",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "easy",
+            "retrieval_ms": 623.507,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-31",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 461.746,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-32",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 664.535,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-33",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 527.145,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-34",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 515.45,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-35",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 597.003,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-36",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 556.286,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": false
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-37",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 498.272,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-38",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 600.552,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-39",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 647.611,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-40",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 561.244,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-41",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 627.434,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-42",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 623.868,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-43",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 554.028,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-44",
+            "pdf": "intellidesk_architecture.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 553.467,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-45",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 619.733,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-46",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 701.929,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-47",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 564.229,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-48",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 511.075,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-49",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 460.472,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-50",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 610.673,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-51",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 599.322,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-52",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 653.843,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-53",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 543.14,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-54",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 507.114,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-55",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 493.849,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-56",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 584.538,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-57",
+            "pdf": "security_operations_policy.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 676.076,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-58",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 665.087,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-59",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 592.948,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-60",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 1,
+            "difficulty": "hard",
+            "retrieval_ms": 606.823,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-61",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 619.374,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-62",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 627.615,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-63",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "retrieval_ms": 569.531,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-64",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 529.074,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-65",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 580.256,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-66",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 667.124,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-67",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 519.196,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-68",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 670.563,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-69",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 4,
+            "difficulty": "hard",
+            "retrieval_ms": 734.599,
+            "hits": {
+              "@1": {
+                "doc": false,
+                "page": false
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          },
+          {
+            "id": "qa-70",
+            "pdf": "quarterly_analytics_report.pdf",
+            "source_page": 3,
+            "difficulty": "hard",
+            "retrieval_ms": 562.822,
+            "hits": {
+              "@1": {
+                "doc": true,
+                "page": true
+              },
+              "@3": {
+                "doc": true,
+                "page": true
+              },
+              "@5": {
+                "doc": true,
+                "page": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    "hit_at_k": {
+      "@1": {
+        "doc_hit_rate": 0.9286,
+        "page_hit_rate": 0.8714,
+        "doc_hits": 65,
+        "page_hits": 61
+      },
+      "@3": {
+        "doc_hit_rate": 1.0,
+        "page_hit_rate": 0.9857,
+        "doc_hits": 70,
+        "page_hits": 69
+      },
+      "@5": {
+        "doc_hit_rate": 1.0,
+        "page_hit_rate": 1.0,
+        "doc_hits": 70,
+        "page_hits": 70
+      }
+    },
+    "retrieval_latency_ms": {
+      "p50": 619.553,
+      "p95": 819.404
+    },
+    "faithfulness": {
+      "status": "failed_ollama_error",
+      "embedder": "ollama",
+      "judge_model": "qwen3:4b",
+      "answer_model": "qwen3:4b",
+      "sample_size": 20,
+      "completed_samples": 0,
+      "easy_samples": 10,
+      "hard_samples": 10,
+      "mean_score": null,
+      "questions": [],
+      "error": "Ollama returned HTTP 500."
+    },
+    "end_to_end_latency_ms": {
+      "p50": null,
+      "p95": null
+    },
+    "questions": [
+      {
+        "id": "qa-01",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 841.782,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-02",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 789.727,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-03",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 2,
+        "difficulty": "easy",
+        "retrieval_ms": 656.809,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-04",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 2,
+        "difficulty": "easy",
+        "retrieval_ms": 819.958,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-05",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 686.278,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-06",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 725.038,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-07",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 4,
+        "difficulty": "easy",
+        "retrieval_ms": 832.786,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-08",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 4,
+        "difficulty": "easy",
+        "retrieval_ms": 807.92,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-09",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 710.366,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-10",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 818.727,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-11",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 657.766,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-12",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 598.645,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-13",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 2,
+        "difficulty": "easy",
+        "retrieval_ms": 724.2,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-14",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 2,
+        "difficulty": "easy",
+        "retrieval_ms": 581.398,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-15",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 627.434,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-16",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 567.405,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-17",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 4,
+        "difficulty": "easy",
+        "retrieval_ms": 738.03,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-18",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 4,
+        "difficulty": "easy",
+        "retrieval_ms": 651.82,
+        "hits": {
+          "@1": {
+            "doc": false,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-19",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 2,
+        "difficulty": "easy",
+        "retrieval_ms": 728.43,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-20",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 825.847,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-21",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 686.79,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-22",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 1,
+        "difficulty": "easy",
+        "retrieval_ms": 791.542,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-23",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 2,
+        "difficulty": "easy",
+        "retrieval_ms": 700.173,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-24",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 2,
+        "difficulty": "easy",
+        "retrieval_ms": 549.513,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-25",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 491.708,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-26",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 455.999,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-27",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 3,
+        "difficulty": "easy",
+        "retrieval_ms": 700.108,
+        "hits": {
+          "@1": {
+            "doc": false,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-28",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 4,
+        "difficulty": "easy",
+        "retrieval_ms": 494.925,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-29",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 4,
+        "difficulty": "easy",
+        "retrieval_ms": 485.185,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-30",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 4,
+        "difficulty": "easy",
+        "retrieval_ms": 623.507,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-31",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 461.746,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-32",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 664.535,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-33",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 527.145,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-34",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 515.45,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-35",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 597.003,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-36",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 556.286,
+        "hits": {
+          "@1": {
+            "doc": false,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": false
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-37",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 498.272,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-38",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 600.552,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-39",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 647.611,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-40",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 561.244,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-41",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 627.434,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-42",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 623.868,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-43",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 554.028,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-44",
+        "pdf": "intellidesk_architecture.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 553.467,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-45",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 619.733,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-46",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 701.929,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-47",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 564.229,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-48",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 511.075,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-49",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 460.472,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-50",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 610.673,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-51",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 599.322,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-52",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 653.843,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-53",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 543.14,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-54",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 507.114,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-55",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 493.849,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-56",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 584.538,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-57",
+        "pdf": "security_operations_policy.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 676.076,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-58",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 665.087,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-59",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 592.948,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-60",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 1,
+        "difficulty": "hard",
+        "retrieval_ms": 606.823,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-61",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 619.374,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-62",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 627.615,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-63",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 2,
+        "difficulty": "hard",
+        "retrieval_ms": 569.531,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-64",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 529.074,
+        "hits": {
+          "@1": {
+            "doc": false,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-65",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 580.256,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-66",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 667.124,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-67",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 519.196,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-68",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 670.563,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-69",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 4,
+        "difficulty": "hard",
+        "retrieval_ms": 734.599,
+        "hits": {
+          "@1": {
+            "doc": false,
+            "page": false
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      },
+      {
+        "id": "qa-70",
+        "pdf": "quarterly_analytics_report.pdf",
+        "source_page": 3,
+        "difficulty": "hard",
+        "retrieval_ms": 562.822,
+        "hits": {
+          "@1": {
+            "doc": true,
+            "page": true
+          },
+          "@3": {
+            "doc": true,
+            "page": true
+          },
+          "@5": {
+            "doc": true,
+            "page": true
+          }
+        }
+      }
+    ]
+  },
+  "router": {
+    "status": "completed",
+    "model": "qwen3:1.7b",
+    "num_queries": 40,
+    "correct": 23,
+    "accuracy": 0.575,
+    "labels": [
+      "pdf_qa",
+      "code_review",
+      "data_analysis",
+      "debate"
+    ],
+    "confusion_matrix": {
+      "pdf_qa": {
+        "pdf_qa": 10,
+        "code_review": 0,
+        "data_analysis": 0,
+        "debate": 0
+      },
+      "code_review": {
+        "pdf_qa": 6,
+        "code_review": 4,
+        "data_analysis": 0,
+        "debate": 0
+      },
+      "data_analysis": {
+        "pdf_qa": 10,
+        "code_review": 0,
+        "data_analysis": 0,
+        "debate": 0
+      },
+      "debate": {
+        "pdf_qa": 1,
+        "code_review": 0,
+        "data_analysis": 0,
+        "debate": 9
+      }
+    },
+    "latency_ms": {
+      "p50": 727.993,
+      "p95": 1023.635
+    },
+    "predictions": [
+      {
+        "id": "rq-01",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 9090.263
+      },
+      {
+        "id": "rq-02",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 901.399
+      },
+      {
+        "id": "rq-03",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 676.998
+      },
+      {
+        "id": "rq-04",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 739.629
+      },
+      {
+        "id": "rq-05",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 645.576
+      },
+      {
+        "id": "rq-06",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 610.572
+      },
+      {
+        "id": "rq-07",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 739.927
+      },
+      {
+        "id": "rq-08",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 712.478
+      },
+      {
+        "id": "rq-09",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 645.027
+      },
+      {
+        "id": "rq-10",
+        "expected_route": "pdf_qa",
+        "predicted_route": "pdf_qa",
+        "correct": true,
+        "latency_ms": 728.654
+      },
+      {
+        "id": "rq-11",
+        "expected_route": "code_review",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 575.728
+      },
+      {
+        "id": "rq-12",
+        "expected_route": "code_review",
+        "predicted_route": "code_review",
+        "correct": true,
+        "latency_ms": 614.13
+      },
+      {
+        "id": "rq-13",
+        "expected_route": "code_review",
+        "predicted_route": "code_review",
+        "correct": true,
+        "latency_ms": 685.338
+      },
+      {
+        "id": "rq-14",
+        "expected_route": "code_review",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 637.818
+      },
+      {
+        "id": "rq-15",
+        "expected_route": "code_review",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 607.178
+      },
+      {
+        "id": "rq-16",
+        "expected_route": "code_review",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 791.055
+      },
+      {
+        "id": "rq-17",
+        "expected_route": "code_review",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 716.406
+      },
+      {
+        "id": "rq-18",
+        "expected_route": "code_review",
+        "predicted_route": "code_review",
+        "correct": true,
+        "latency_ms": 930.692
+      },
+      {
+        "id": "rq-19",
+        "expected_route": "code_review",
+        "predicted_route": "code_review",
+        "correct": true,
+        "latency_ms": 897.458
+      },
+      {
+        "id": "rq-20",
+        "expected_route": "code_review",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 697.862
+      },
+      {
+        "id": "rq-21",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 624.97
+      },
+      {
+        "id": "rq-22",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 601.101
+      },
+      {
+        "id": "rq-23",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 634.579
+      },
+      {
+        "id": "rq-24",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 587.354
+      },
+      {
+        "id": "rq-25",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 853.096
+      },
+      {
+        "id": "rq-26",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 1125.899
+      },
+      {
+        "id": "rq-27",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 966.212
+      },
+      {
+        "id": "rq-28",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 916.499
+      },
+      {
+        "id": "rq-29",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 916.794
+      },
+      {
+        "id": "rq-30",
+        "expected_route": "data_analysis",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 869.405
+      },
+      {
+        "id": "rq-31",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 903.969
+      },
+      {
+        "id": "rq-32",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 885.031
+      },
+      {
+        "id": "rq-33",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 834.205
+      },
+      {
+        "id": "rq-34",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 1018.253
+      },
+      {
+        "id": "rq-35",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 764.765
+      },
+      {
+        "id": "rq-36",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 834.484
+      },
+      {
+        "id": "rq-37",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 659.003
+      },
+      {
+        "id": "rq-38",
+        "expected_route": "debate",
+        "predicted_route": "pdf_qa",
+        "correct": false,
+        "latency_ms": 727.333
+      },
+      {
+        "id": "rq-39",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 620.385
+      },
+      {
+        "id": "rq-40",
+        "expected_route": "debate",
+        "predicted_route": "debate",
+        "correct": true,
+        "latency_ms": 651.505
+      }
+    ]
+  }
+}

@@ -260,15 +260,19 @@ def test_eval_run_with_mocked_ollama_runs_both_embedders(
             )
 
         async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            if url.endswith("/api/embed"):
+                return MockResponse({})
             messages = json["messages"]
             assert isinstance(messages, list)
             system_msg = messages[0]["content"]
             user_msg = messages[1]["content"]
 
             if "intent classifier" in system_msg:
+                assert json.get("think") is False
                 inner = user_msg.split("<user_query>\n", 1)[1].rsplit("\n</user_query>", 1)[0]
                 return MockResponse({"message": {"content": route_lookup[inner]}})
             if "faithfulness judge" in system_msg:
+                assert json.get("think") is False
                 return MockResponse(
                     {"message": {"content": '{"score": 1.0, "reason": "Supported."}'}}
                 )
@@ -280,7 +284,6 @@ def test_eval_run_with_mocked_ollama_runs_both_embedders(
     report, json_path, md_path = asyncio.run(
         eval_run.run_eval(
             top_k=5,
-            judge_model="judge:latest",
             results_dir=tmp_path / "results",
         )
     )
@@ -291,8 +294,13 @@ def test_eval_run_with_mocked_ollama_runs_both_embedders(
     assert report["rag"]["embedders"]["ollama"]["status"] == "completed"
     assert report["rag"]["embedders"]["ollama"]["splits"]["easy"]["num_questions"] == 30
     assert report["rag"]["embedders"]["ollama"]["splits"]["hard"]["num_questions"] == 40
-    assert report["rag"]["faithfulness"]["judge_model"] == "judge:latest"
+    assert report["rag"]["faithfulness"]["judge_model"] == "qwen3:4b"
+    assert report["rag"]["faithfulness"]["answer_model"] == "qwen3:4b"
+    assert report["rag"]["faithfulness"]["sample_size"] == 20
+    assert report["rag"]["faithfulness"]["easy_samples"] == 10
+    assert report["rag"]["faithfulness"]["hard_samples"] == 10
     assert report["rag"]["faithfulness"]["mean_score"] == 1.0
+    assert report["router"]["model"] == "qwen3:1.7b"
     assert report["router"]["accuracy"] == 1.0
     assert report["router"]["confusion_matrix"]["pdf_qa"]["pdf_qa"] == 10
 
@@ -332,6 +340,8 @@ def test_eval_run_skips_ollama_embedder_when_model_not_pulled(
             return MockResponse({"models": [{"name": "qwen3:8b"}]})
 
         async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            if url.endswith("/api/embed"):
+                return MockResponse({})
             messages = json["messages"]
             assert isinstance(messages, list)
             system_msg = messages[0]["content"]
@@ -357,3 +367,126 @@ def test_eval_run_skips_ollama_embedder_when_model_not_pulled(
     assert report["rag"]["faithfulness"]["mean_score"] == 1.0
     assert report["router"]["accuracy"] == 1.0
     assert "N/A (skipped_embed_model_unavailable)" in md_path.read_text(encoding="utf-8")
+
+
+def test_sample_balanced_questions_and_judge_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = json.loads(eval_run.GOLDEN_QA_PATH.read_text(encoding="utf-8"))
+    sampled = metrics.sample_balanced_questions(items, 20)
+    assert len(sampled) == 20
+    assert sum(1 for item in sampled if item["difficulty"] == "easy") == 10
+    assert sum(1 for item in sampled if item["difficulty"] == "hard") == 10
+
+    seen_judge_models: list[str] = []
+    seen_judge_thinks: list[object] = []
+
+    class MockResponse:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return self._payload
+
+    class MockAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockAsyncClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def get(self, url: str, **_: object) -> MockResponse:
+            return MockResponse({"models": [{"name": "qwen3:4b"}, {"name": "custom-judge:latest"}]})
+
+        async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            if url.endswith("/api/embed"):
+                return MockResponse({})
+            messages = json["messages"]
+            assert isinstance(messages, list)
+            system_msg = messages[0]["content"]
+            if "intent classifier" in system_msg:
+                return MockResponse({"message": {"content": "pdf_qa"}})
+            if "faithfulness judge" in system_msg:
+                seen_judge_models.append(str(json["model"]))
+                seen_judge_thinks.append(json.get("think"))
+                return MockResponse(
+                    {"message": {"content": '{"score": 0.9, "reason": "Mostly supported."}'}}
+                )
+            return MockResponse({"message": {"content": "Answer."}})
+
+    monkeypatch.setenv("EVAL_JUDGE_MODEL", "custom-judge:latest")
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    report, _, _ = asyncio.run(
+        eval_run.run_eval(
+            top_k=5,
+            faithfulness_samples=6,
+            results_dir=tmp_path / "results",
+        )
+    )
+    assert report["rag"]["faithfulness"]["judge_model"] == "custom-judge:latest"
+    assert report["rag"]["faithfulness"]["sample_size"] == 6
+    assert report["rag"]["faithfulness"]["easy_samples"] == 3
+    assert report["rag"]["faithfulness"]["hard_samples"] == 3
+    assert seen_judge_models == ["custom-judge:latest"] * 6
+    assert seen_judge_thinks == [False] * 6
+
+
+def test_eval_run_handles_ollama_oom_error_gracefully(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    router_items = json.loads(eval_run.ROUTER_QUERIES_PATH.read_text(encoding="utf-8"))
+    route_lookup = {item["query"]: item["expected_route"] for item in router_items}
+
+    class MockResponse:
+        def __init__(self, payload: dict[str, object], status_code: int = 200) -> None:
+            self._payload = payload
+            self.status_code = status_code
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                req = httpx.Request("POST", "http://localhost:11434/api/chat")
+                resp = httpx.Response(self.status_code, request=req)
+                raise httpx.HTTPStatusError("Server error", request=req, response=resp)
+
+        def json(self) -> dict[str, object]:
+            return self._payload
+
+    class MockAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockAsyncClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def get(self, url: str, **_: object) -> MockResponse:
+            return MockResponse({"models": [{"name": "qwen3:4b"}, {"name": "qwen3:1.7b"}]})
+
+        async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            if json["model"] == "qwen3:4b":
+                return MockResponse({"error": "out of memory"}, status_code=500)
+            messages = json["messages"]
+            assert isinstance(messages, list)
+            user_msg = messages[1]["content"]
+            inner = user_msg.split("<user_query>\n", 1)[1].rsplit("\n</user_query>", 1)[0]
+            return MockResponse({"message": {"content": route_lookup[inner]}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    report, json_path, md_path = asyncio.run(
+        eval_run.run_eval(top_k=5, results_dir=tmp_path / "results")
+    )
+    assert json_path.exists() and md_path.exists()
+    assert report["rag"]["faithfulness"]["status"] == "failed_ollama_error"
+    assert report["rag"]["faithfulness"]["mean_score"] is None
+    assert report["router"]["status"] == "completed"
+    assert report["router"]["accuracy"] == 1.0

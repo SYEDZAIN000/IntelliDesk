@@ -5,8 +5,7 @@ import math
 import re
 from typing import Any
 
-import httpx
-
+from backend.llm.provider import OllamaProvider
 from backend.rag.retriever import format_untrusted_context
 
 _JUDGE_SYSTEM_PROMPT = (
@@ -88,6 +87,52 @@ def summarize_retrieval_hits(
     }
 
 
+def _evenly_spaced_subset(items: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
+    if count <= 0 or not items:
+        return []
+    if count >= len(items):
+        return list(items)
+    if count == 1:
+        return [items[0]]
+    return [items[(i * len(items)) // count] for i in range(count)]
+
+
+def sample_balanced_questions(
+    items: list[dict[str, Any]],
+    sample_size: int | None,
+) -> list[dict[str, Any]]:
+    """Deterministically sample up to `sample_size` questions balanced across easy/hard."""
+    if sample_size is None or sample_size >= len(items):
+        return list(items)
+    if sample_size <= 0:
+        return []
+
+    easy_items = [item for item in items if item.get("difficulty", "easy") == "easy"]
+    hard_items = [item for item in items if item.get("difficulty", "easy") == "hard"]
+    other_items = [
+        item for item in items if item.get("difficulty", "easy") not in {"easy", "hard"}
+    ]
+
+    easy_target = min(len(easy_items), sample_size // 2)
+    hard_target = min(len(hard_items), sample_size - easy_target)
+    remaining = sample_size - easy_target - hard_target
+    if remaining > 0 and len(easy_items) > easy_target:
+        extra_easy = min(remaining, len(easy_items) - easy_target)
+        easy_target += extra_easy
+        remaining -= extra_easy
+    if remaining > 0 and len(hard_items) > hard_target:
+        extra_hard = min(remaining, len(hard_items) - hard_target)
+        hard_target += extra_hard
+        remaining -= extra_hard
+
+    sampled = _evenly_spaced_subset(easy_items, easy_target) + _evenly_spaced_subset(
+        hard_items, hard_target
+    )
+    if remaining > 0 and other_items:
+        sampled.extend(_evenly_spaced_subset(other_items, remaining))
+    return sampled
+
+
 def build_confusion_matrix(
     records: list[dict[str, str]],
     labels: tuple[str, ...],
@@ -130,6 +175,7 @@ async def generate_grounded_answer(
     *,
     answer_model: str,
     ollama_url: str,
+    think: bool | None = False,
 ) -> str:
     """Generate an answer grounded in untrusted retrieved chunks via Ollama."""
     context = format_untrusted_context(chunks)
@@ -137,19 +183,15 @@ async def generate_grounded_answer(
         {"role": "system", "content": _ANSWER_SYSTEM_PROMPT},
         {"role": "user", "content": f"{context}\n\nQuestion: {question}"},
     ]
-    async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.post(
-            f"{ollama_url}/api/chat",
-            json={
-                "model": answer_model,
-                "messages": messages,
-                "stream": False,
-                "options": {"temperature": 0},
-            },
-        )
-        response.raise_for_status()
-        payload = response.json()
-    return str(payload.get("message", {}).get("content", "")).strip()
+    provider = OllamaProvider(base_url=ollama_url)
+    llm_resp = await provider.chat(
+        messages,
+        model=answer_model,
+        temperature=0,
+        think=think,
+        timeout=120.0,
+    )
+    return llm_resp.content.strip()
 
 
 async def judge_faithfulness(
@@ -167,21 +209,15 @@ async def judge_faithfulness(
         f"Retrieved Context:\n{context}\n\n"
         f"Candidate Answer:\n{answer}"
     )
-    async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.post(
-            f"{ollama_url}/api/chat",
-            json={
-                "model": judge_model,
-                "messages": [
-                    {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
-                    {"role": "user", "content": prompt},
-                ],
-                "stream": False,
-                "options": {"temperature": 0},
-            },
-        )
-        response.raise_for_status()
-        payload = response.json()
-
-    raw_content = str(payload.get("message", {}).get("content", ""))
-    return parse_judge_score(raw_content)
+    provider = OllamaProvider(base_url=ollama_url)
+    llm_resp = await provider.chat(
+        [
+            {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+        model=judge_model,
+        temperature=0,
+        think=False,
+        timeout=120.0,
+    )
+    return parse_judge_score(llm_resp.content)
