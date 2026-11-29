@@ -2,10 +2,11 @@
 
 import json
 import math
+import os
 import re
 from typing import Any
 
-from backend.llm.provider import OllamaProvider
+from backend.llm.provider import AnthropicProvider, OllamaProvider
 from backend.rag.retriever import format_untrusted_context
 
 _JUDGE_SYSTEM_PROMPT = (
@@ -70,6 +71,27 @@ def wilson_interval(successes: int, total: int, z: float = 1.96) -> tuple[float,
     return (round(low, 4), round(high, 4))
 
 
+def summarize_latencies(
+    values_ms: list[float],
+    *,
+    outlier_threshold_ms: float = 60_000.0,
+    min_n_for_p95: int = 20,
+) -> dict[str, Any]:
+    """Summarize latencies in ms, excluding >60s outliers and omitting p95 when n < 20."""
+    outliers = [round(float(v), 3) for v in values_ms if float(v) > outlier_threshold_ms]
+    clean = [float(v) for v in values_ms if float(v) <= outlier_threshold_ms]
+    p50 = percentile(clean, 50)
+    p95 = percentile(clean, 95) if len(clean) >= min_n_for_p95 else None
+    return {
+        "n": len(values_ms),
+        "n_used": len(clean),
+        "p50": round(p50, 3) if p50 is not None else None,
+        "p95": round(p95, 3) if p95 is not None else None,
+        "outliers_ms": outliers,
+        "outlier_count": len(outliers),
+    }
+
+
 def summarize_retrieval_hits(
     records: list[dict[str, Any]],
     ks: tuple[int, ...] = (1, 5),
@@ -93,15 +115,10 @@ def summarize_retrieval_hits(
             "page_hit_ci95": [page_ci[0], page_ci[1]],
         }
 
-    p50 = percentile(latencies, 50)
-    p95 = percentile(latencies, 95)
     return {
         "num_questions": total,
         "hit_at_k": hit_summary,
-        "retrieval_latency_ms": {
-            "p50": round(p50, 3) if p50 is not None else None,
-            "p95": round(p95, 3) if p95 is not None else None,
-        },
+        "retrieval_latency_ms": summarize_latencies(latencies),
     }
 
 
@@ -244,6 +261,7 @@ def compute_deterministic_fact_match(answer: str, expected_answer: str) -> dict[
     facts = extract_expected_facts(expected_answer)
     if not facts:
         return {
+            "expected_facts": [],
             "matched_facts": [],
             "missing_facts": [],
             "total_facts": 0,
@@ -263,6 +281,7 @@ def compute_deterministic_fact_match(answer: str, expected_answer: str) -> dict[
 
     total = len(facts)
     return {
+        "expected_facts": facts,
         "matched_facts": matched,
         "missing_facts": missing,
         "total_facts": total,
@@ -359,23 +378,37 @@ async def generate_grounded_answer(
     *,
     answer_model: str,
     ollama_url: str,
+    answer_provider: str = "ollama",
     think: bool | None = False,
 ) -> str:
-    """Generate an answer grounded in untrusted retrieved chunks via Ollama."""
+    """Generate an answer grounded in untrusted retrieved chunks via Ollama or Anthropic."""
     context = format_untrusted_context(chunks)
     messages = [
         {"role": "system", "content": _ANSWER_SYSTEM_PROMPT},
         {"role": "user", "content": f"{context}\n\nQuestion: {question}"},
     ]
-    provider = OllamaProvider(base_url=ollama_url)
-    llm_resp = await provider.chat(
-        messages,
-        model=answer_model,
-        temperature=0,
-        think=think,
-        timeout=120.0,
-    )
-    return llm_resp.content.strip()
+    selected = answer_provider.strip().lower()
+    if selected == "anthropic":
+        api_key = os.getenv("ANTHROPIC_API_KEY", "").strip() or None
+        provider = AnthropicProvider(api_key=api_key, strong_model=answer_model)
+        llm_resp = await provider.chat(
+            messages,
+            model=answer_model,
+            temperature=0,
+            timeout=120.0,
+        )
+        return llm_resp.content.strip()
+    if selected == "ollama":
+        provider_ol = OllamaProvider(base_url=ollama_url)
+        llm_resp = await provider_ol.chat(
+            messages,
+            model=answer_model,
+            temperature=0,
+            think=think,
+            timeout=120.0,
+        )
+        return llm_resp.content.strip()
+    raise ValueError(f"Unsupported answer_provider: {answer_provider!r}")
 
 
 async def judge_faithfulness(

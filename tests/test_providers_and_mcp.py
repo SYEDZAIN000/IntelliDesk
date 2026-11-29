@@ -181,6 +181,7 @@ def test_anthropic_and_openai_providers_format_requests_and_tier_models(
             )
 
     monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+    monkeypatch.setattr(config, "ROUTER_STRATEGY", "baseline")
 
     monkeypatch.setattr(config, "LLM_PROVIDER", "anthropic")
     monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "sk-ant-test")

@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
+from backend import config as app_config
 from backend.agents.router import (
     HYBRID_KNN_K,
     ROUTER_TRAIN_PATH,
@@ -46,8 +47,8 @@ from eval.metrics import (
     compute_hit_at_k,
     generate_grounded_answer,
     judge_faithfulness,
-    percentile,
     sample_balanced_questions,
+    summarize_latencies,
     summarize_retrieval_hits,
     wilson_interval,
 )
@@ -281,6 +282,225 @@ def _evaluate_single_embedder(
     return report, chunks_by_qid
 
 
+def _classify_failure_group(
+    *,
+    retrieval_page_hit: bool,
+    all_facts_present: bool,
+    judge_score: float | None,
+) -> str:
+    if not retrieval_page_hit:
+        return "retrieval_missed"
+    if not all_facts_present:
+        return "retrieval_hit_facts_missing"
+    if judge_score is not None and judge_score < 1.0:
+        return "facts_present_judge_disagreed"
+    return "passed"
+
+
+async def _run_answer_and_judge_suite(
+    *,
+    sampled_items: list[dict[str, Any]],
+    rec_lookup: dict[str, dict[str, Any]],
+    primary_chunks: dict[str, list[dict[str, Any]]],
+    top_k: int,
+    answer_provider: str,
+    answer_model: str,
+    judge_model: str,
+    ollama_url: str,
+    ollama_available: bool,
+    primary_embedder: str,
+) -> dict[str, Any]:
+    """Run answer generation, deterministic fact match, and Ollama judge on sampled questions."""
+    sampled_easy = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "easy")
+    sampled_hard = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "hard")
+
+    def _skipped(status: str, error: str | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "status": status,
+            "embedder": primary_embedder,
+            "answer_provider": answer_provider,
+            "answer_model": answer_model,
+            "judge_model": judge_model,
+            "sample_size": len(sampled_items),
+            "completed_samples": 0,
+            "easy_samples": sampled_easy,
+            "hard_samples": sampled_hard,
+            "mean_score": None,
+            "mean_fact_match": None,
+            "fact_pass_count": None,
+            "fact_pass_rate": None,
+            "fact_pass_ci95": None,
+            "failure_group_counts": None,
+            "end_to_end_latency_ms": summarize_latencies([]),
+            "questions": [],
+        }
+        if error:
+            payload["error"] = error
+        return payload
+
+    if answer_provider == "ollama" and not ollama_available:
+        return _skipped("skipped_ollama_unavailable")
+    if answer_provider == "anthropic":
+        api_key = (
+            os.getenv("ANTHROPIC_API_KEY", "").strip() or app_config.ANTHROPIC_API_KEY
+        ).strip()
+        if not api_key:
+            return _skipped("skipped_no_anthropic_api_key")
+
+    e2e_latencies_ms: list[float] = []
+    faithfulness_scores: list[float] = []
+    fact_match_scores: list[float] = []
+    fact_pass_count = 0
+    records: list[dict[str, Any]] = []
+    group_counts: dict[str, int] = {
+        "retrieval_missed": 0,
+        "retrieval_hit_facts_missing": 0,
+        "facts_present_judge_disagreed": 0,
+        "passed": 0,
+    }
+    status = "completed"
+    err_msg: str | None = None
+
+    for item in sampled_items:
+        qid = item["id"]
+        rec = rec_lookup[qid]
+        chunks = primary_chunks.get(qid, [])[:top_k]
+        retrieved_top_5 = [
+            {
+                "rank": idx + 1,
+                "source": (chunk.get("metadata") or {}).get("source", "unknown"),
+                "page": (chunk.get("metadata") or {}).get("page"),
+                "hit": (
+                    (chunk.get("metadata") or {}).get("source") == item["pdf"]
+                    and (chunk.get("metadata") or {}).get("page") == item["source_page"]
+                ),
+            }
+            for idx, chunk in enumerate(chunks[:5])
+        ]
+        retrieval_page_hit = any(entry["hit"] for entry in retrieved_top_5)
+
+        answer = ""
+        verdict: dict[str, Any] = {"score": None, "reason": ""}
+        e2e_ms: float | None = None
+        fatal_error = False
+        for attempt in range(2):
+            try:
+                t_e2e_start = time.perf_counter()
+                answer = await generate_grounded_answer(
+                    item["question"],
+                    chunks,
+                    answer_model=answer_model,
+                    ollama_url=ollama_url,
+                    answer_provider=answer_provider,
+                )
+                e2e_ms = rec["retrieval_ms"] + (time.perf_counter() - t_e2e_start) * 1000.0
+                if ollama_available:
+                    verdict = await judge_faithfulness(
+                        item["question"],
+                        chunks,
+                        answer,
+                        judge_model=judge_model,
+                        ollama_url=ollama_url,
+                    )
+                else:
+                    verdict = {"score": None, "reason": "skipped_ollama_unavailable"}
+                break
+            except (HTTPException, httpx.HTTPError, ValueError) as exc:
+                msg = str(exc.detail if isinstance(exc, HTTPException) else exc)
+                is_transient = isinstance(exc, ValueError) or (
+                    isinstance(exc, HTTPException) and "empty response" in msg.lower()
+                )
+                if is_transient and attempt == 0:
+                    continue
+                if is_transient:
+                    verdict = {"score": None, "reason": f"transient_error: {msg}"}
+                    break
+                status = (
+                    "failed_anthropic_error"
+                    if answer_provider == "anthropic"
+                    else "failed_ollama_error"
+                )
+                err_msg = msg
+                fatal_error = True
+                break
+
+        if fatal_error:
+            break
+
+        fact_check = compute_deterministic_fact_match(answer, item["expected_answer"])
+        if e2e_ms is not None:
+            e2e_latencies_ms.append(e2e_ms)
+        if verdict["score"] is not None:
+            faithfulness_scores.append(float(verdict["score"]))
+        fact_match_scores.append(fact_check["fact_match_score"])
+        if fact_check["all_facts_present"]:
+            fact_pass_count += 1
+
+        group = _classify_failure_group(
+            retrieval_page_hit=retrieval_page_hit,
+            all_facts_present=fact_check["all_facts_present"],
+            judge_score=verdict["score"],
+        )
+        group_counts[group] += 1
+
+        records.append(
+            {
+                "id": qid,
+                "pdf": item["pdf"],
+                "source_page": item["source_page"],
+                "difficulty": rec["difficulty"],
+                "question": item["question"],
+                "expected_answer": item["expected_answer"],
+                "expected_facts": fact_check["expected_facts"],
+                "retrieved_top_5": retrieved_top_5,
+                "retrieval_page_hit_at_5": retrieval_page_hit,
+                "generated_answer": answer,
+                "faithfulness": verdict,
+                "fact_check": fact_check,
+                "failure_group": group,
+                "e2e_ms": round(e2e_ms, 3) if e2e_ms is not None else None,
+            }
+        )
+
+    if ollama_available and answer_provider == "ollama":
+        await _release_ollama_chat_model(ollama_url, answer_model)
+    if ollama_available and (answer_provider != "ollama" or judge_model != answer_model):
+        await _release_ollama_chat_model(ollama_url, judge_model)
+
+    completed_n = len(records)
+    fact_pass_ci = wilson_interval(fact_pass_count, completed_n) if completed_n else None
+    result: dict[str, Any] = {
+        "status": status,
+        "embedder": primary_embedder,
+        "answer_provider": answer_provider,
+        "answer_model": answer_model,
+        "judge_model": judge_model,
+        "sample_size": len(sampled_items),
+        "completed_samples": completed_n,
+        "easy_samples": sampled_easy,
+        "hard_samples": sampled_hard,
+        "mean_score": (
+            round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
+            if faithfulness_scores
+            else None
+        ),
+        "mean_fact_match": (
+            round(sum(fact_match_scores) / len(fact_match_scores), 4)
+            if fact_match_scores
+            else None
+        ),
+        "fact_pass_count": fact_pass_count if completed_n else None,
+        "fact_pass_rate": round(fact_pass_count / completed_n, 4) if completed_n else None,
+        "fact_pass_ci95": [fact_pass_ci[0], fact_pass_ci[1]] if fact_pass_ci else None,
+        "failure_group_counts": group_counts if completed_n else None,
+        "end_to_end_latency_ms": summarize_latencies(e2e_latencies_ms),
+        "questions": records,
+    }
+    if err_msg:
+        result["error"] = err_msg
+    return result
+
+
 async def evaluate_rag(
     *,
     top_k: int,
@@ -288,6 +508,7 @@ async def evaluate_rag(
     ollama_url: str,
     answer_model: str,
     judge_model: str,
+    answer_provider: str = "ollama",
     embed_model: str = DEFAULT_OLLAMA_EMBED_MODEL,
     available_models: list[str] | None = None,
     embedders: tuple[str, ...] = EMBEDDER_ORDER,
@@ -358,95 +579,53 @@ async def evaluate_rag(
     primary_report = embedder_reports[primary_key]
     primary_chunks = embedder_chunks.get(primary_key, {})
 
-    e2e_latencies_ms: list[float] = []
-    faithfulness_scores: list[float] = []
-    fact_match_scores: list[float] = []
-    fact_pass_count = 0
-    faithfulness_records: list[dict[str, Any]] = []
     sampled_items = sample_balanced_questions(golden_items, faithfulness_samples)
-    sampled_easy = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "easy")
-    sampled_hard = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "hard")
-    faithfulness_status = "completed" if ollama_available else "skipped_ollama_unavailable"
-    faithfulness_error: str | None = None
+    rec_lookup = {rec["id"]: rec for rec in primary_report["questions"]}
+    if primary_report.get("status") == "completed":
+        faithfulness_summary = await _run_answer_and_judge_suite(
+            sampled_items=sampled_items,
+            rec_lookup=rec_lookup,
+            primary_chunks=primary_chunks,
+            top_k=top_k,
+            answer_provider="ollama",
+            answer_model=answer_model,
+            judge_model=judge_model,
+            ollama_url=ollama_url,
+            ollama_available=ollama_available,
+            primary_embedder=primary_key,
+        )
+    else:
+        faithfulness_summary = await _run_answer_and_judge_suite(
+            sampled_items=sampled_items,
+            rec_lookup={},
+            primary_chunks={},
+            top_k=top_k,
+            answer_provider="ollama",
+            answer_model=answer_model,
+            judge_model=judge_model,
+            ollama_url=ollama_url,
+            ollama_available=False,
+            primary_embedder=primary_key,
+        )
 
-    if ollama_available and primary_report.get("status") == "completed":
-        rec_lookup = {rec["id"]: rec for rec in primary_report["questions"]}
-        for item in sampled_items:
-            qid = item["id"]
-            rec = rec_lookup[qid]
-            chunks = primary_chunks.get(qid, [])[:top_k]
-            try:
-                t_e2e_start = time.perf_counter()
-                answer = await generate_grounded_answer(
-                    item["question"],
-                    chunks,
-                    answer_model=answer_model,
-                    ollama_url=ollama_url,
-                )
-                e2e_ms = rec["retrieval_ms"] + (time.perf_counter() - t_e2e_start) * 1000.0
-                verdict = await judge_faithfulness(
-                    item["question"],
-                    chunks,
-                    answer,
-                    judge_model=judge_model,
-                    ollama_url=ollama_url,
-                )
-            except (HTTPException, httpx.HTTPError, ValueError) as exc:
-                faithfulness_status = "failed_ollama_error"
-                faithfulness_error = str(exc.detail if isinstance(exc, HTTPException) else exc)
-                break
-
-            fact_check = compute_deterministic_fact_match(answer, item["expected_answer"])
-            e2e_latencies_ms.append(e2e_ms)
-            faithfulness_scores.append(verdict["score"])
-            fact_match_scores.append(fact_check["fact_match_score"])
-            if fact_check["all_facts_present"]:
-                fact_pass_count += 1
-            faithfulness_records.append(
-                {
-                    "id": qid,
-                    "difficulty": rec["difficulty"],
-                    "generated_answer": answer,
-                    "faithfulness": verdict,
-                    "fact_check": fact_check,
-                    "e2e_ms": round(e2e_ms, 3),
-                }
-            )
-        await _release_ollama_chat_model(ollama_url, answer_model)
-        if judge_model != answer_model:
-            await _release_ollama_chat_model(ollama_url, judge_model)
-
-    p50_e2e = percentile(e2e_latencies_ms, 50)
-    p95_e2e = percentile(e2e_latencies_ms, 95)
-    completed_n = len(faithfulness_records)
-    fact_pass_ci = wilson_interval(fact_pass_count, completed_n) if completed_n else None
-
-    faithfulness_summary: dict[str, Any] = {
-        "status": faithfulness_status,
-        "embedder": primary_key,
-        "judge_model": judge_model,
-        "answer_model": answer_model,
-        "sample_size": len(sampled_items),
-        "completed_samples": completed_n,
-        "easy_samples": sampled_easy,
-        "hard_samples": sampled_hard,
-        "mean_score": (
-            round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
-            if faithfulness_scores
-            else None
-        ),
-        "mean_fact_match": (
-            round(sum(fact_match_scores) / len(fact_match_scores), 4)
-            if fact_match_scores
-            else None
-        ),
-        "fact_pass_count": fact_pass_count if completed_n else None,
-        "fact_pass_rate": round(fact_pass_count / completed_n, 4) if completed_n else None,
-        "fact_pass_ci95": [fact_pass_ci[0], fact_pass_ci[1]] if fact_pass_ci else None,
-        "questions": faithfulness_records,
-    }
-    if faithfulness_error:
-        faithfulness_summary["error"] = faithfulness_error
+    answer_comparisons: dict[str, dict[str, Any]] = {"ollama": faithfulness_summary}
+    if (
+        answer_provider.strip().lower() == "anthropic"
+        and primary_report.get("status") == "completed"
+    ):
+        anthropic_model = app_config.ANTHROPIC_ROUTER_MODEL
+        answer_comparisons["anthropic"] = await _run_answer_and_judge_suite(
+            sampled_items=sampled_items,
+            rec_lookup=rec_lookup,
+            primary_chunks=primary_chunks,
+            top_k=top_k,
+            answer_provider="anthropic",
+            answer_model=anthropic_model,
+            judge_model=judge_model,
+            ollama_url=ollama_url,
+            ollama_available=ollama_available,
+            primary_embedder=primary_key,
+        )
 
     return {
         "status": "completed" if ollama_available else "retrieval_only_ollama_unavailable",
@@ -459,10 +638,8 @@ async def evaluate_rag(
         "hit_at_k": primary_report["hit_at_k"],
         "retrieval_latency_ms": primary_report["retrieval_latency_ms"],
         "faithfulness": faithfulness_summary,
-        "end_to_end_latency_ms": {
-            "p50": round(p50_e2e, 3) if p50_e2e is not None else None,
-            "p95": round(p95_e2e, 3) if p95_e2e is not None else None,
-        },
+        "answer_comparisons": answer_comparisons,
+        "end_to_end_latency_ms": faithfulness_summary["end_to_end_latency_ms"],
         "questions": primary_report["questions"],
     }
 
@@ -606,10 +783,8 @@ async def _evaluate_single_router(
         }
 
     acc_ci = wilson_interval(correct, len(items))
-    warm_p50 = percentile(warm_latencies_ms, 50)
-    warm_p95 = percentile(warm_latencies_ms, 95)
-    cold_p50 = percentile(cold_latencies_ms, 50)
-    cold_p95 = percentile(cold_latencies_ms, 95)
+    warm_summary = summarize_latencies(warm_latencies_ms)
+    cold_summary = summarize_latencies(cold_latencies_ms)
 
     return {
         "strategy": strategy,
@@ -623,19 +798,11 @@ async def _evaluate_single_router(
         "decision_sources": decision_sources,
         "labels": list(VALID_ROUTES),
         "confusion_matrix": matrix,
-        "warm_latency_ms": {
-            "n": len(warm_latencies_ms),
-            "p50": round(warm_p50, 3) if warm_p50 is not None else None,
-            "p95": round(warm_p95, 3) if warm_p95 is not None else None,
-        },
-        "cold_swap_latency_ms": {
-            "n": len(cold_latencies_ms),
-            "p50": round(cold_p50, 3) if cold_p50 is not None else None,
-            "p95": round(cold_p95, 3) if cold_p95 is not None else None,
-        },
+        "warm_latency_ms": warm_summary,
+        "cold_swap_latency_ms": cold_summary,
         "latency_ms": {
-            "p50": round(warm_p50, 3) if warm_p50 is not None else None,
-            "p95": round(warm_p95, 3) if warm_p95 is not None else None,
+            "p50": warm_summary["p50"],
+            "p95": warm_summary["p95"],
         },
         "predictions": predictions,
     }
@@ -760,61 +927,107 @@ def _format_hit_cell(
     return f"{rate:.4f}{ci_str} ({hits}/{total})"
 
 
-def _format_latency_cell(split_data: dict[str, Any], status: str) -> str:
+def _format_latency_cell(
+    split_data: dict[str, Any], status: str, *, embedder_key: str = "hash"
+) -> str:
     lat = split_data.get("retrieval_latency_ms") or {}
-    if lat.get("p50") is None or lat.get("p95") is None:
+    if lat.get("p50") is None:
         return f"N/A ({status})"
-    return f"{lat['p50']:.2f} ms / {lat['p95']:.2f} ms"
+    outlier_note = ""
+    if lat.get("outlier_count"):
+        outlier_note = f" [{lat['outlier_count']} outlier >60s excluded]"
+    if lat.get("p95") is None:
+        base = f"median {lat['p50']:.2f} ms (n={lat.get('n_used', split_data['num_questions'])})"
+    else:
+        base = f"{lat['p50']:.2f} ms / {lat['p95']:.2f} ms"
+    note = (
+        " (includes model load/unload; not representative of a warm service)"
+        if embedder_key == "ollama"
+        else ""
+    )
+    return f"{base}{outlier_note}{note}"
 
 
 def _format_router_latency_pair(lat: dict[str, Any] | None, status: str) -> str:
-    if not lat or lat.get("p50") is None or lat.get("p95") is None:
+    if not lat or lat.get("p50") is None:
         return f"N/A ({status})"
-    return f"{lat['p50']:.1f} / {lat['p95']:.1f} ms (n={lat['n']})"
+    n_used = lat.get("n_used", lat.get("n", 0))
+    outlier_note = ""
+    if lat.get("outlier_count"):
+        outlier_note = f"; {lat['outlier_count']} outlier >60s excluded"
+    if lat.get("p95") is None:
+        return f"median {lat['p50']:.1f} ms (n={n_used}{outlier_note})"
+    return f"{lat['p50']:.1f} / {lat['p95']:.1f} ms (n={n_used}{outlier_note})"
+
+
+def _collect_outlier_notes(report: dict[str, Any]) -> list[str]:
+    notes: list[str] = []
+    rag = report["rag"]
+    for embed_key, embed_rep in rag["embedders"].items():
+        for split_name in ("easy", "hard"):
+            lat = (embed_rep["splits"][split_name] or {}).get("retrieval_latency_ms") or {}
+            if lat.get("outlier_count"):
+                vals = ", ".join(f"{v:.1f} ms" for v in lat["outliers_ms"])
+                notes.append(f"`{embed_key}` retrieval (`{split_name}`): excluded {vals}")
+    e2e_lat = rag.get("end_to_end_latency_ms") or {}
+    if e2e_lat.get("outlier_count"):
+        vals = ", ".join(f"{v:.1f} ms" for v in e2e_lat["outliers_ms"])
+        notes.append(f"RAG E2E latency: excluded {vals}")
+    for strat_key, r_rep in (report.get("routers") or {}).items():
+        for label, field in (("warm", "warm_latency_ms"), ("cold-swap", "cold_swap_latency_ms")):
+            lat = r_rep.get(field) or {}
+            if lat.get("outlier_count"):
+                vals = ", ".join(f"{v:.1f} ms" for v in lat["outliers_ms"])
+                notes.append(f"Router `{strat_key}` ({label}): excluded {vals}")
+    return notes
+
+
+def _format_comparison_row(comp: dict[str, Any]) -> str:
+    status = comp["status"]
+    label = f"`{comp['answer_model']}` (`{comp['answer_provider']}`)"
+    judge_label = f"`{comp['judge_model']}`"
+    n_str = f"{comp['sample_size']} ({comp['easy_samples']} easy / {comp['hard_samples']} hard)"
+    if comp["completed_samples"] == 0:
+        na = f"N/A ({status})"
+        return f"| {label} | {judge_label} | {n_str} | {na} | {na} | {na} | {na} |"
+    judge_str = f"{comp['mean_score']:.4f}" if comp["mean_score"] is not None else f"N/A ({status})"
+    recall_str = (
+        f"{comp['mean_fact_match']:.4f}"
+        if comp["mean_fact_match"] is not None
+        else f"N/A ({status})"
+    )
+    all_str = (
+        f"{comp['fact_pass_rate']:.4f} {_format_ci(comp.get('fact_pass_ci95'))} "
+        f"({comp['fact_pass_count']}/{comp['completed_samples']})"
+    )
+    e2e = comp.get("end_to_end_latency_ms") or {}
+    e2e_str = _format_router_latency_pair(e2e, status)
+    return (
+        f"| {label} | {judge_label} | {n_str} | {judge_str} | "
+        f"{recall_str} | {all_str} | {e2e_str} |"
+    )
 
 
 def render_markdown_summary(report: dict[str, Any]) -> str:
     """Format the evaluation report into Markdown summary and comparison tables."""
     rag = report["rag"]
     routers: dict[str, dict[str, Any]] = report.get("routers") or {"baseline": report["router"]}
-
-    faith_status = rag["faithfulness"]["status"]
-    faithfulness_val = (
-        f"{rag['faithfulness']['mean_score']:.4f}"
-        if rag["faithfulness"]["mean_score"] is not None
-        else f"N/A ({faith_status})"
+    comparisons: dict[str, dict[str, Any]] = rag.get("answer_comparisons") or {
+        "ollama": rag["faithfulness"]
+    }
+    answer_models_desc = ", ".join(
+        f"`{comp['answer_model']}` (`{comp['answer_provider']}`)"
+        for comp in comparisons.values()
     )
-    mean_fact = rag["faithfulness"].get("mean_fact_match")
-    fact_pass_rate = rag["faithfulness"].get("fact_pass_rate")
-    fact_pass_count = rag["faithfulness"].get("fact_pass_count")
-    completed_samples = rag["faithfulness"].get("completed_samples", 0)
-    fact_pass_ci = rag["faithfulness"].get("fact_pass_ci95")
-    if mean_fact is not None and fact_pass_rate is not None:
-        fact_match_val = (
-            f"recall {mean_fact:.4f}; all-present {fact_pass_rate:.4f} "
-            f"{_format_ci(fact_pass_ci)} ({fact_pass_count}/{completed_samples})"
-        )
-    else:
-        fact_match_val = f"N/A ({faith_status})"
-
-    e2e_p50 = (
-        f"{rag['end_to_end_latency_ms']['p50']:.2f} ms"
-        if rag["end_to_end_latency_ms"]["p50"] is not None
-        else f"N/A ({faith_status})"
-    )
-    e2e_p95 = (
-        f"{rag['end_to_end_latency_ms']['p95']:.2f} ms"
-        if rag["end_to_end_latency_ms"]["p95"] is not None
-        else f"N/A ({faith_status})"
-    )
+    judge_model_name = rag["faithfulness"]["judge_model"]
 
     lines = [
         f"# IntelliDesk Evaluation Report ({report['timestamp']})",
         "",
         f"- **Ollama URL:** `{report['ollama_url']}` (reachable: `{report['ollama_available']}`)",
         f"- **Embed Model (Ollama):** `{report.get('embed_model', DEFAULT_OLLAMA_EMBED_MODEL)}`",
-        f"- **Judge Model:** `{rag['faithfulness']['judge_model']}`",
-        f"- **Answer Model:** `{rag['faithfulness']['answer_model']}`",
+        f"- **Answer Model(s):** {answer_models_desc}",
+        f"- **Judge Model (Separate):** `{judge_model_name}`",
         f"- **Router LLM Model:** `{report['router']['model']}`",
         f"- **Corpus:** `{rag['num_pdfs']}` PDFs, `{rag['num_questions']}` questions",
         "",
@@ -838,32 +1051,33 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
                 f"{_format_hit_cell(split_data, '@1', 'page', status)} | "
                 f"{_format_hit_cell(split_data, '@5', 'doc', status)} | "
                 f"{_format_hit_cell(split_data, '@5', 'page', status)} | "
-                f"{_format_latency_cell(split_data, status)} |"
+                f"{_format_latency_cell(split_data, status, embedder_key=embedder_key)} |"
             )
-
-    sample_size = rag["faithfulness"].get("sample_size", rag["num_questions"])
-    easy_samples = rag["faithfulness"].get("easy_samples", 0)
-    hard_samples = rag["faithfulness"].get("hard_samples", 0)
 
     lines.extend(
         [
             "",
-            "## RAG Generation & Fact-Check Summary",
+            "_Note: `ollama` (`nomic-embed-text`) retrieval latency includes model load/unload; "
+            "not representative of a warm service._",
             "",
-            "| Suite | Metric | Value |",
-            "|---|---|---|",
-            f"| RAG Answer Faithfulness ({rag['faithfulness']['embedder']}, "
-            f"{sample_size} Qs: {easy_samples} easy / {hard_samples} hard) | "
-            f"Mean LLM Judge Score | {faithfulness_val} |",
-            f"| RAG Expected-Fact Check ({sample_size} Qs, deterministic) | "
-            f"Fact Recall / All-Present (95% CI) | {fact_match_val} |",
-            f"| RAG End-to-End Latency ({sample_size} Qs) | `p50` / `p95` | "
-            f"{e2e_p50} / {e2e_p95} |",
+            f"## RAG Generation & Fact-Check Summary "
+            f"(Answer: {answer_models_desc} | Judge: `{judge_model_name}`)",
+            "",
+            "| Answer Model (Provider) | Judge Model | Sampled Qs | Mean LLM Judge Score | "
+            "Expected-Fact Recall | All-Facts-Present (95% CI) | E2E Latency |",
+            "|---|---|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for comp in comparisons.values():
+        lines.append(_format_comparison_row(comp))
+
+    lines.extend(
+        [
             "",
             "## Router Comparison (Held-Out 40 Queries)",
             "",
             "| Router | Accuracy (95% Wilson CI) | Warm `p50` / `p95` | "
-            "Cold-Swap `p50` / `p95` (`keep_alive=0`) | `pdf_qa` | `code_review` | "
+            "Cold-Swap Median (`n < 20`, `keep_alive=0`) | `pdf_qa` | `code_review` | "
             "`data_analysis` | `debate` |",
             "|---|---:|---:|---:|---:|---:|---:|---:|",
         ]
@@ -890,6 +1104,12 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
             f"| `{strat_key}` | {acc_str} | {warm_str} | {cold_str} | {cls_cells} |"
         )
 
+    outlier_notes = _collect_outlier_notes(report)
+    if outlier_notes:
+        lines.extend(["", "**Outlier Notice (`> 60 s` samples excluded from percentiles):**"])
+        for note in outlier_notes:
+            lines.append(f"- {note}")
+
     lines.extend(["", "## Router Confusion Matrices (Rows = Expected, Cols = Predicted)", ""])
     for strat_key, r_rep in routers.items():
         lines.append(f"### `{strat_key}`")
@@ -909,6 +1129,92 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def render_error_analysis_markdown(report: dict[str, Any]) -> str:
+    """Render per-question failure analysis grouped into (a), (b), (c), and passed."""
+    faith = report["rag"]["faithfulness"]
+    questions = faith.get("questions") or []
+    counts = faith.get("failure_group_counts") or {
+        "retrieval_missed": 0,
+        "retrieval_hit_facts_missing": 0,
+        "facts_present_judge_disagreed": 0,
+        "passed": 0,
+    }
+    total = len(questions)
+
+    embed_label = report.get("embed_model", DEFAULT_OLLAMA_EMBED_MODEL)
+    ans_prov = faith.get("answer_provider", "ollama")
+
+    def _group_row(label: str, count: int) -> str:
+        share = f"{(count / total):.4f}" if total else "N/A"
+        return f"| {label} | {count} | {share} |"
+
+    lines = [
+        f"# IntelliDesk Error Analysis ({report['timestamp']})",
+        "",
+        f"- **Embedder:** `{faith['embedder']}` (`{embed_label}`)",
+        f"- **Answer Model:** `{faith['answer_model']}` (`{ans_prov}`)",
+        f"- **Judge Model:** `{faith['judge_model']}`",
+        f"- **Sampled Questions:** `{faith['sample_size']}` (completed: `{total}`)",
+        f"- **Status:** `{faith['status']}`",
+        "",
+        "## Failure Group Counts",
+        "",
+        "| Group | Count | Share |",
+        "|---|---:|---:|",
+        _group_row(
+            "(a) Retrieval missed (expected page not in top-5)", counts["retrieval_missed"]
+        ),
+        _group_row(
+            "(b) Retrieval hit, facts missing", counts["retrieval_hit_facts_missing"]
+        ),
+        _group_row(
+            "(c) Facts present, judge disagreed (`< 1.0`)",
+            counts["facts_present_judge_disagreed"],
+        ),
+        _group_row("Passed (hit@5, all facts present, judge `1.0`)", counts["passed"]),
+        "",
+    ]
+
+    group_specs = (
+        ("retrieval_missed", "## (a) Retrieval Missed"),
+        ("retrieval_hit_facts_missing", "## (b) Retrieval Hit but Facts Missing"),
+        ("facts_present_judge_disagreed", "## (c) Facts Present but Judge Disagreed"),
+        ("passed", "## Passed"),
+    )
+    for group_key, heading in group_specs:
+        lines.extend([heading, ""])
+        bucket = [q for q in questions if q.get("failure_group") == group_key]
+        if not bucket:
+            lines.extend(["_None._", ""])
+            continue
+        for rec in bucket:
+            fc = rec["fact_check"]
+            judge = rec["faithfulness"]
+            header_loc = f"{rec['difficulty']}, `{rec['pdf']}` p.{rec['source_page']}"
+            lines.extend(
+                [
+                    f"### `{rec['id']}` ({header_loc})",
+                    "",
+                    f"- **Question:** {rec['question']}",
+                    f"- **Expected Answer:** {rec['expected_answer']}",
+                    f"- **Expected Facts:** `{fc['expected_facts']}`",
+                    f"- **Generated Answer:** {rec['generated_answer']}",
+                    f"- **Matched Facts:** `{fc['matched_facts']}`",
+                    f"- **Missing Facts:** `{fc['missing_facts']}`",
+                    f"- **Judge Score:** `{judge['score']}` — {judge.get('reason', '')}",
+                    "- **Retrieved Top-5:**",
+                ]
+            )
+            for chunk in rec["retrieved_top_5"]:
+                hit_label = "HIT" if chunk["hit"] else "miss"
+                lines.append(
+                    f"  - `#{chunk['rank']}` `{chunk['source']}` p.`{chunk['page']}` [{hit_label}]"
+                )
+            lines.append("")
+
+    return "\n".join(lines)
+
+
 def _resolve_embedders(choice: str) -> tuple[str, ...]:
     normalized = choice.strip().lower()
     if normalized == "both":
@@ -924,12 +1230,14 @@ async def run_eval(
     ollama_url: str = OLLAMA_BASE_URL,
     judge_model: str | None = None,
     answer_model: str | None = None,
+    answer_provider: str = "ollama",
     router_model: str | None = None,
     embed_model: str | None = None,
     embedder: str = "both",
     faithfulness_samples: int | None = 20,
     cold_swap_samples: int = 5,
     router_strategies: tuple[str, ...] = VALID_STRATEGIES,
+    error_analysis: bool = False,
     skip_llm: bool = False,
     results_dir: Path = RESULTS_DIR,
 ) -> tuple[dict[str, Any], Path, Path]:
@@ -960,6 +1268,7 @@ async def run_eval(
         ollama_url=ollama_url,
         answer_model=resolved_answer,
         judge_model=resolved_judge,
+        answer_provider=answer_provider,
         embed_model=resolved_embed,
         available_models=available_models,
         embedders=selected_embedders,
@@ -998,6 +1307,11 @@ async def run_eval(
     json_path = results_dir / f"{timestamp}.json"
     md_path = results_dir / f"{timestamp}.md"
 
+    if error_analysis:
+        ea_path = results_dir / f"error_analysis_{timestamp}.md"
+        report["error_analysis_path"] = str(ea_path)
+        ea_path.write_text(render_error_analysis_markdown(report), encoding="utf-8")
+
     json_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     markdown = render_markdown_summary(report)
     md_path.write_text(markdown, encoding="utf-8")
@@ -1010,6 +1324,12 @@ def main() -> None:
     parser.add_argument("--ollama-url", default=OLLAMA_BASE_URL, help="Ollama base URL.")
     parser.add_argument("--judge-model", default=None, help="Judge model for faithfulness.")
     parser.add_argument("--answer-model", default=None, help="Answer model for RAG generation.")
+    parser.add_argument(
+        "--answer-provider",
+        choices=("ollama", "anthropic"),
+        default="ollama",
+        help="Optional comparison provider ('anthropic' reruns sampled Qs with claude-haiku).",
+    )
     parser.add_argument("--router-model", default=None, help="Model for router classification.")
     parser.add_argument(
         "--embed-model",
@@ -1034,26 +1354,35 @@ def main() -> None:
         default=5,
         help="Sample count for keep_alive=0 cold-swap router latency (default: 5).",
     )
+    parser.add_argument(
+        "--error-analysis",
+        action="store_true",
+        help="Write error_analysis_<timestamp>.md for sampled faithfulness questions.",
+    )
     parser.add_argument("--skip-llm", action="store_true", help="Skip Ollama-backed eval steps.")
     args = parser.parse_args()
 
-    _, json_path, md_path = asyncio.run(
+    report, json_path, md_path = asyncio.run(
         run_eval(
             top_k=args.k,
             ollama_url=args.ollama_url,
             judge_model=args.judge_model,
             answer_model=args.answer_model,
+            answer_provider=args.answer_provider,
             router_model=args.router_model,
             embed_model=args.embed_model,
             embedder=args.embedder,
             faithfulness_samples=args.faithfulness_samples,
             cold_swap_samples=args.cold_swap_samples,
+            error_analysis=args.error_analysis,
             skip_llm=args.skip_llm,
         )
     )
     print(md_path.read_text(encoding="utf-8"))
     print(f"Saved JSON: {json_path}")
     print(f"Saved Markdown: {md_path}")
+    if report.get("error_analysis_path"):
+        print(f"Saved Error Analysis: {report['error_analysis_path']}")
 
 
 if __name__ == "__main__":

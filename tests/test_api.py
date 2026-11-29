@@ -311,7 +311,7 @@ def test_router_classification_with_mocked_llm(
             return MockResponse()
 
     monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
-    route = asyncio.run(intent_router.classify_query(query))
+    route = asyncio.run(intent_router.classify_query(query, strategy="baseline"))
 
     assert route == expected_route
     assert len(captured_payloads) == 1

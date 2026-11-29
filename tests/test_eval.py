@@ -9,6 +9,7 @@ import httpx
 import pytest
 from pypdf import PdfReader
 
+from backend import config
 from backend.agents.router import (
     VALID_ROUTES,
     VALID_STRATEGIES,
@@ -555,10 +556,13 @@ def test_eval_run_with_mocked_ollama_runs_both_embedders_and_four_routers(
         assert r_rep["cold_swap_latency_ms"]["n"] == 2
     assert report["routers"]["baseline"]["accuracy"] == 1.0
     assert report["routers"]["few_shot"]["accuracy"] == 1.0
+    assert report["routers"]["hybrid"]["cold_swap_latency_ms"]["p95"] is None
 
     md_text = md_path.read_text(encoding="utf-8")
     assert "## Router Comparison (Held-Out 40 Queries)" in md_text
-    assert "RAG Expected-Fact Check" in md_text
+    assert "Expected-Fact Recall" in md_text
+    assert "includes model load/unload; not representative of a warm service" in md_text
+    assert "median " in md_text
     for strat in VALID_STRATEGIES:
         assert f"| `{strat}` |" in md_text
 
@@ -762,3 +766,126 @@ def test_eval_run_handles_ollama_oom_error_gracefully(
     assert report["rag"]["faithfulness"]["mean_score"] is None
     assert report["router"]["status"] == "completed"
     assert report["router"]["accuracy"] == 1.0
+
+
+def test_summarize_latencies_omits_p95_under_20_and_excludes_outliers_over_60s() -> None:
+    small = metrics.summarize_latencies([1000.0, 2000.0, 3000.0, 598_475.8, 4000.0])
+    assert small["n"] == 5
+    assert small["n_used"] == 4
+    assert small["p50"] == 2500.0
+    assert small["p95"] is None
+    assert small["outlier_count"] == 1
+    assert small["outliers_ms"] == [598475.8]
+
+    large = metrics.summarize_latencies([float(i * 100) for i in range(1, 21)])
+    assert large["n"] == 20
+    assert large["n_used"] == 20
+    assert large["p95"] is not None
+
+
+def test_eval_run_error_analysis_and_anthropic_comparison(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert config.ROUTER_STRATEGY == "hybrid"
+
+    class MockResponse:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return self._payload
+
+    class MockAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockAsyncClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def get(self, url: str, **_: object) -> MockResponse:
+            return MockResponse({"models": [{"name": "qwen3:1.7b"}]})
+
+        async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            if url.endswith("/api/embed"):
+                return MockResponse({})
+            if url.endswith("/v1/messages"):
+                return MockResponse(
+                    {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "127.0.0.1 8000 X-API-Key Bearer require_api_key "
+                                "allow_credentials GET POST OPTIONS 1000 200 5",
+                            }
+                        ],
+                        "usage": {"input_tokens": 20, "output_tokens": 10},
+                    }
+                )
+            messages = json["messages"]
+            assert isinstance(messages, list)
+            if not messages:
+                return MockResponse({"message": {"content": ""}})
+            system_msg = messages[0]["content"]
+            if "intent classifier" in system_msg:
+                return MockResponse({"message": {"content": "pdf_qa"}})
+            if "faithfulness judge" in system_msg:
+                return MockResponse(
+                    {"message": {"content": '{"score": 0.5, "reason": "Partial."}'}}
+                )
+            return MockResponse(
+                {"message": {"content": "127.0.0.1 8000 X-API-Key Bearer require_api_key"}}
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+
+    skip_report, _, skip_md = asyncio.run(
+        eval_run.run_eval(
+            top_k=5,
+            faithfulness_samples=4,
+            answer_provider="anthropic",
+            router_strategies=("baseline",),
+            cold_swap_samples=1,
+            error_analysis=True,
+            results_dir=tmp_path / "skip_key",
+        )
+    )
+    assert (
+        skip_report["rag"]["answer_comparisons"]["anthropic"]["status"]
+        == "skipped_no_anthropic_api_key"
+    )
+    assert "N/A (skipped_no_anthropic_api_key)" in skip_md.read_text(encoding="utf-8")
+    ea_path = Path(skip_report["error_analysis_path"])
+    assert ea_path.exists()
+    ea_text = ea_path.read_text(encoding="utf-8")
+    assert "## Failure Group Counts" in ea_text
+    assert "## (a) Retrieval Missed" in ea_text
+    assert "## (b) Retrieval Hit but Facts Missing" in ea_text
+    assert "## (c) Facts Present but Judge Disagreed" in ea_text
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    anth_report, _, anth_md = asyncio.run(
+        eval_run.run_eval(
+            top_k=5,
+            faithfulness_samples=4,
+            answer_provider="anthropic",
+            router_strategies=("baseline",),
+            cold_swap_samples=1,
+            results_dir=tmp_path / "with_key",
+        )
+    )
+    anth_comp = anth_report["rag"]["answer_comparisons"]["anthropic"]
+    assert anth_comp["status"] == "completed"
+    assert anth_comp["answer_model"] == config.ANTHROPIC_ROUTER_MODEL
+    assert anth_comp["judge_model"] == "qwen3:1.7b"
+    assert anth_comp["mean_fact_match"] is not None
+    anth_md_text = anth_md.read_text(encoding="utf-8")
+    assert f"`{config.ANTHROPIC_ROUTER_MODEL}` (`anthropic`)" in anth_md_text
+    assert "| `qwen3:1.7b` (`ollama`) | `qwen3:1.7b` |" in anth_md_text
