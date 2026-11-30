@@ -288,3 +288,44 @@ def test_mcp_server_exposes_four_agent_tools_and_executes_via_http(
         parsed_payload = json.loads(tool_result["content"][0]["text"])
         assert parsed_payload["agent"] == "code_review"
         assert parsed_payload["response"] == "MCP specialist response."
+
+
+def test_ollama_provider_passes_num_gpu_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_bodies: list[dict[str, object]] = []
+
+    class MockResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"message": {"content": "ok"}, "prompt_eval_count": 3, "eval_count": 1}
+
+    class MockAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockAsyncClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            seen_bodies.append(json)
+            return MockResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+    provider = OllamaProvider(base_url="http://127.0.0.1:11434")
+
+    asyncio.run(
+        provider.chat(
+            [{"role": "user", "content": "hi"}],
+            model="qwen3:4b",
+            temperature=0,
+            num_gpu=16,
+        )
+    )
+    assert seen_bodies[0]["options"] == {"temperature": 0, "num_gpu": 16}
+
+    asyncio.run(provider.chat([{"role": "user", "content": "hi"}], model="qwen3:1.7b"))
+    assert "options" not in seen_bodies[1]

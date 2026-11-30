@@ -288,9 +288,13 @@ def build_answer_context(
     chunks: list[dict[str, Any]],
     *,
     max_context_chars: int | None = None,
+    include_untrusted_preamble: bool = True,
 ) -> str:
-    """Format untrusted retrieved chunks and optionally apply character-budget truncation."""
-    context = format_untrusted_context(chunks)
+    """Format retrieved chunks and optionally apply character-budget truncation."""
+    context = format_untrusted_context(
+        chunks,
+        include_untrusted_preamble=include_untrusted_preamble,
+    )
     if (
         max_context_chars is not None
         and max_context_chars >= 0
@@ -298,6 +302,73 @@ def build_answer_context(
     ):
         return context[:max_context_chars]
     return context
+
+
+_RERANK_STOPWORDS = frozenset(
+    {
+        "about",
+        "across",
+        "and",
+        "are",
+        "between",
+        "can",
+        "could",
+        "did",
+        "does",
+        "for",
+        "from",
+        "how",
+        "into",
+        "over",
+        "should",
+        "that",
+        "the",
+        "these",
+        "this",
+        "those",
+        "under",
+        "was",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        "why",
+        "will",
+        "with",
+        "would",
+    }
+)
+_RERANK_TOKEN_RE = re.compile(r"[a-z0-9_]{2,}")
+
+
+def rerank_chunks_by_keyword_overlap(
+    question: str,
+    chunks: list[dict[str, Any]],
+    *,
+    top_k: int = 3,
+) -> list[dict[str, Any]]:
+    """Rerank retrieved chunks by question keyword overlap without an external cross-encoder."""
+    if top_k <= 0 or not chunks:
+        return []
+    q_tokens = {
+        tok
+        for tok in _RERANK_TOKEN_RE.findall(question.lower())
+        if tok not in _RERANK_STOPWORDS
+    }
+    if not q_tokens:
+        return list(chunks[:top_k])
+
+    scored: list[tuple[int, int, dict[str, Any]]] = []
+    for idx, chunk in enumerate(chunks):
+        c_tokens = set(_RERANK_TOKEN_RE.findall(str(chunk.get("text", "")).lower()))
+        overlap = len(q_tokens & c_tokens)
+        scored.append((overlap, -idx, chunk))
+    scored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    return [entry[2] for entry in scored[:top_k]]
 
 
 def check_facts_in_context(
@@ -392,6 +463,10 @@ _REFUSAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "insufficient_information",
         re.compile(r"\binsufficient\s+information\b", re.IGNORECASE),
+    ),
+    (
+        "not_found",
+        re.compile(r"\bnot\s+found\b", re.IGNORECASE),
     ),
 )
 
@@ -597,17 +672,29 @@ async def generate_grounded_answer(
     think: bool | None = False,
     context: str | None = None,
     max_context_chars: int | None = None,
+    include_untrusted_preamble: bool = True,
+    system_prompt: str | None = None,
+    few_shot_messages: list[dict[str, str]] | None = None,
+    num_gpu: int | None = None,
+    timeout: float = 120.0,
 ) -> str:
-    """Generate an answer grounded in untrusted retrieved chunks via Ollama or Anthropic."""
+    """Generate an answer grounded in retrieved chunks via Ollama or Anthropic."""
     resolved_context = (
         context
         if context is not None
-        else build_answer_context(chunks, max_context_chars=max_context_chars)
+        else build_answer_context(
+            chunks,
+            max_context_chars=max_context_chars,
+            include_untrusted_preamble=include_untrusted_preamble,
+        )
     )
-    messages = [
-        {"role": "system", "content": _ANSWER_SYSTEM_PROMPT},
-        {"role": "user", "content": f"{resolved_context}\n\nQuestion: {question}"},
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": system_prompt or _ANSWER_SYSTEM_PROMPT},
     ]
+    if few_shot_messages:
+        messages.extend(few_shot_messages)
+    messages.append({"role": "user", "content": f"{resolved_context}\n\nQuestion: {question}"})
+
     selected = answer_provider.strip().lower()
     if selected == "anthropic":
         api_key = os.getenv("ANTHROPIC_API_KEY", "").strip() or None
@@ -616,7 +703,7 @@ async def generate_grounded_answer(
             messages,
             model=answer_model,
             temperature=0,
-            timeout=120.0,
+            timeout=timeout,
         )
         return llm_resp.content.strip()
     if selected == "ollama":
@@ -626,7 +713,8 @@ async def generate_grounded_answer(
             model=answer_model,
             temperature=0,
             think=think,
-            timeout=120.0,
+            num_gpu=num_gpu,
+            timeout=timeout,
         )
         return llm_resp.content.strip()
     raise ValueError(f"Unsupported answer_provider: {answer_provider!r}")

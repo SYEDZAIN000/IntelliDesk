@@ -42,6 +42,7 @@ tmp/
 # Uploads and generated data
 uploads/*
 !uploads/.gitkeep
+eval/results/ablation_cache/
 
 # OS files
 .DS_Store

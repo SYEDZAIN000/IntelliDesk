@@ -44,6 +44,7 @@ class LLMProvider(ABC):
         temperature: float | None = None,
         think: bool | None = None,
         keep_alive: int | str | None = None,
+        num_gpu: int | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
         """Execute a non-streaming chat completion request."""
@@ -73,6 +74,7 @@ class OllamaProvider(LLMProvider):
         temperature: float | None = None,
         think: bool | None = None,
         keep_alive: int | str | None = None,
+        num_gpu: int | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
         target_model = model or self.strong_model
@@ -81,8 +83,13 @@ class OllamaProvider(LLMProvider):
             "messages": messages,
             "stream": False,
         }
+        options: dict[str, Any] = {}
         if temperature is not None:
-            body["options"] = {"temperature": temperature}
+            options["temperature"] = temperature
+        if num_gpu is not None:
+            options["num_gpu"] = num_gpu
+        if options:
+            body["options"] = options
         if think is not None:
             body["think"] = think
         if keep_alive is not None:
@@ -148,9 +155,10 @@ class AnthropicProvider(LLMProvider):
         temperature: float | None = None,
         think: bool | None = None,
         keep_alive: int | str | None = None,
+        num_gpu: int | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
-        del think, keep_alive  # Anthropic Messages API does not use Ollama options
+        del think, keep_alive, num_gpu  # Anthropic Messages API does not use Ollama options
         if not self.api_key:
             raise HTTPException(
                 status_code=503,
@@ -250,9 +258,10 @@ class OpenAICompatibleProvider(LLMProvider):
         temperature: float | None = None,
         think: bool | None = None,
         keep_alive: int | str | None = None,
+        num_gpu: int | None = None,
         timeout: float = 120.0,
     ) -> LLMResponse:
-        del think, keep_alive  # OpenAI-compatible API does not use Ollama options
+        del think, keep_alive, num_gpu  # OpenAI-compatible API does not use Ollama options
         if "api.openai.com" in self.base_url and not self.api_key:
             raise HTTPException(
                 status_code=503,
