@@ -1,0 +1,231 @@
+{
+  "source_error_analysis": "eval/results/error_analysis_20261129T095246Z.md",
+  "valid_labels": [
+    "correct",
+    "incorrect",
+    "refusal"
+  ],
+  "instructions": "Fill `human_label` for each item with one of: 'correct', 'incorrect', or 'refusal'.",
+  "items": [
+    {
+      "id": "qa-01",
+      "difficulty": "easy",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 1,
+      "question": "What default host address and port does IntelliDesk's FastAPI gateway bind to?",
+      "expected_answer": "IntelliDesk binds by default to 127.0.0.1 on port 8000.",
+      "generated_answer": "The default host address and port for IntelliDesk's FastAPI gateway is 127.0.0.1 on port 8000.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-04",
+      "difficulty": "easy",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 2,
+      "question": "What temperature and maximum recursion limit are configured for LangGraph intent routing?",
+      "expected_answer": "Intent routing runs with temperature 0, wraps input in <user_query> tags, and enforces a maximum recursion limit of 10 steps.",
+      "generated_answer": "The temperature configured for LangGraph intent routing is 0, and the maximum recursion limit is 10 steps per request.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-07",
+      "difficulty": "easy",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 4,
+      "question": "Which local Ollama endpoint URL and default model does IntelliDesk target?",
+      "expected_answer": "Ollama is targeted at http://localhost:11434 using the qwen3:8b model.",
+      "generated_answer": "The local Ollama endpoint URL targeted by IntelliDesk is http://localhost:11434, and the default model is qwen3:8b.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-10",
+      "difficulty": "easy",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 3,
+      "question": "Are PDFs extracted as a single block or page by page before chunking?",
+      "expected_answer": "Uploaded PDFs are extracted page by page before splitting into chunks.",
+      "generated_answer": "The document does not provide information about how PDFs are extracted as a single block or page by page before chunking.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-13",
+      "difficulty": "easy",
+      "pdf": "security_operations_policy.pdf",
+      "source_page": 2,
+      "question": "Which magic-byte headers are required for PDF and XLSX uploads?",
+      "expected_answer": "PDFs must start with %PDF- and XLSX files must start with PK zip headers.",
+      "generated_answer": "The required magic-byte headers for PDF uploads are %PDF- and for XLSX uploads are PK zip headers.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-16",
+      "difficulty": "easy",
+      "pdf": "security_operations_policy.pdf",
+      "source_page": 3,
+      "question": "How are closing <retrieved_document> tags handled inside untrusted documents?",
+      "expected_answer": "Closing <retrieved_document> tags inside untrusted documents are HTML-escaped prior to prompting.",
+      "generated_answer": "Closing `<retrieved_document>` tags inside untrusted documents are handled by HTML-escaping prior to prompting.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-19",
+      "difficulty": "easy",
+      "pdf": "security_operations_policy.pdf",
+      "source_page": 2,
+      "question": "What character encoding validation is required for uploaded text files?",
+      "expected_answer": "Text files must decode cleanly as UTF-8.",
+      "generated_answer": "The retrieved document does not contain information about character encoding validation for uploaded text files.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-22",
+      "difficulty": "easy",
+      "pdf": "quarterly_analytics_report.pdf",
+      "source_page": 1,
+      "question": "What were gross customer retention, APAC growth, and average contract value growth in Q3?",
+      "expected_answer": "Gross retention was 96.4 percent, APAC bookings grew 28 percent, and average contract value rose 14 percent.",
+      "generated_answer": "In Q3, gross customer retention was 96.4 percent, APAC bookings expanded 28 percent, and average contract value grew 14 percent.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-25",
+      "difficulty": "easy",
+      "pdf": "quarterly_analytics_report.pdf",
+      "source_page": 3,
+      "question": "How many support tickets were handled in Q3 and what was the median resolution time?",
+      "expected_answer": "Support handled 1240 tickets in Q3 with a median resolution time of 19 minutes.",
+      "generated_answer": "In Q3, 1240 support tickets were handled, and the median resolution time was 19 minutes.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-28",
+      "difficulty": "easy",
+      "pdf": "quarterly_analytics_report.pdf",
+      "source_page": 4,
+      "question": "What storage backend evaluation and indexing improvements are planned for Q4?",
+      "expected_answer": "Q4 priorities include PGVector storage evaluation and incremental batch PDF re-indexing.",
+      "generated_answer": "The retrieved document does not explicitly mention any storage backend evaluation or indexing improvements planned for Q4.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-31",
+      "difficulty": "hard",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 1,
+      "question": "On which loopback network interface and TCP socket does the current IntelliDesk web server listen out of the box?",
+      "expected_answer": "IntelliDesk binds by default to 127.0.0.1 on port 8000.",
+      "generated_answer": "The retrieved document does not provide information about the loopback network interface and TCP socket that the current IntelliDesk web server listens on out of the box.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-35",
+      "difficulty": "hard",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 2,
+      "question": "What sampling setting makes IntelliDesk's classifier deterministic, and how are incoming user prompts delimited?",
+      "expected_answer": "Intent routing runs with temperature 0 and wraps user text in <user_query> tags.",
+      "generated_answer": "The sampling setting that makes IntelliDesk's classifier deterministic is not specified in the retrieved documents. Incoming user prompts are delimited using <user_query> tags.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-39",
+      "difficulty": "hard",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 3,
+      "question": "Why are passages returned from vector search enclosed in XML-style boundary markers before reaching the model?",
+      "expected_answer": "Retrieved chunks are wrapped in <retrieved_document> delimiters to prevent indirect prompt injection.",
+      "generated_answer": "The passages returned from vector search are enclosed in XML-style boundary markers to prevent indirect prompt injection, as stated in the retrieved document.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-43",
+      "difficulty": "hard",
+      "pdf": "intellidesk_architecture.pdf",
+      "source_page": 4,
+      "question": "Which MIME type is emitted by IntelliDesk when delivering tokens incrementally over HTTP?",
+      "expected_answer": "The streaming endpoint returns text/plain responses compatible with incremental token streaming.",
+      "generated_answer": "The MIME type emitted by IntelliDesk when delivering tokens incrementally over HTTP is text/plain.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-47",
+      "difficulty": "hard",
+      "pdf": "security_operations_policy.pdf",
+      "source_page": 1,
+      "question": "How big is each network read buffer while saving an upload, and what is the aggregate disk budget?",
+      "expected_answer": "Incoming uploads stream in 64 KB chunks and enforce a 500 MB total directory quota.",
+      "generated_answer": "The retrieved documents do not provide information about the size of each network read buffer while saving an upload or the aggregate disk budget.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-51",
+      "difficulty": "hard",
+      "pdf": "security_operations_policy.pdf",
+      "source_page": 3,
+      "question": "Which speaker types can a client legally include in conversation history, and how are schema violations enforced?",
+      "expected_answer": "Client conversation history only permits user and assistant roles via Pydantic Literal validation.",
+      "generated_answer": "The retrieved document does not provide information about speaker types that can be included in conversation history or how schema violations are enforced.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-55",
+      "difficulty": "hard",
+      "pdf": "security_operations_policy.pdf",
+      "source_page": 4,
+      "question": "How long must immutable append-only compliance records be kept under the active security policy?",
+      "expected_answer": "Security audit logs must be retained for 90 days in immutable append-only storage.",
+      "generated_answer": "The active security policy requires that immutable append-only compliance records be retained for 90 days.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-59",
+      "difficulty": "hard",
+      "pdf": "quarterly_analytics_report.pdf",
+      "source_page": 1,
+      "question": "How strong was customer renewal loyalty, and how fast did Asia-Pacific sales expand in Q3?",
+      "expected_answer": "Gross customer retention stood at 96.4 percent with APAC bookings expanding 28 percent.",
+      "generated_answer": "The customer renewal loyalty in Q3 was strong, with a gross customer retention rate of 96.4 percent. Asia-Pacific sales expanded by 28 percent in Q3.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-63",
+      "difficulty": "hard",
+      "pdf": "quarterly_analytics_report.pdf",
+      "source_page": 2,
+      "question": "When did the third-quarter tail latency spike occur in production?",
+      "expected_answer": "Tail p95 API latency remained at 185 milliseconds under peak morning load.",
+      "generated_answer": "The retrieved document does not contain information about the third-quarter tail latency spike in production.",
+      "human_label": null,
+      "notes": ""
+    },
+    {
+      "id": "qa-67",
+      "difficulty": "hard",
+      "pdf": "quarterly_analytics_report.pdf",
+      "source_page": 4,
+      "question": "Which relational vector extension and incremental document refresh mechanism top the Q4 engineering plan?",
+      "expected_answer": "Q4 priorities include PGVector storage evaluation and incremental batch PDF re-indexing.",
+      "generated_answer": "The Q4 engineering plan mentions PGVector storage evaluation and incremental batch PDF re-indexing as top priorities.",
+      "human_label": null,
+      "notes": ""
+    }
+  ]
+}

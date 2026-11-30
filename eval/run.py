@@ -42,11 +42,17 @@ from backend.rag.retriever import (
 )
 from eval.fixtures.generate_pdfs import SAMPLE_DOCUMENTS, generate_all_pdfs
 from eval.metrics import (
+    VALID_JUDGE_VERDICTS,
+    build_answer_context,
     build_confusion_matrix,
+    check_facts_in_context,
+    compute_curated_fact_match,
     compute_deterministic_fact_match,
     compute_hit_at_k,
+    compute_judge_agreement,
+    detect_refusal,
     generate_grounded_answer,
-    judge_faithfulness,
+    judge_reference_based,
     sample_balanced_questions,
     summarize_latencies,
     summarize_retrieval_hits,
@@ -58,6 +64,7 @@ FIXTURES_DIR = EVAL_DIR / "fixtures"
 PDF_DIR = FIXTURES_DIR / "pdfs"
 GOLDEN_QA_PATH = FIXTURES_DIR / "golden_qa.json"
 ROUTER_QUERIES_PATH = FIXTURES_DIR / "router_queries.json"
+HUMAN_LABELS_PATH = FIXTURES_DIR / "human_labels.json"
 RESULTS_DIR = EVAL_DIR / "results"
 EMBEDDER_ORDER: tuple[str, ...] = ("hash", "ollama")
 
@@ -150,9 +157,12 @@ def _build_skipped_embedder_report(
     golden_items: list[dict[str, Any]],
     error: str | None = None,
 ) -> dict[str, Any]:
-    easy_count = sum(1 for item in golden_items if item.get("difficulty", "easy") == "easy")
-    hard_count = sum(1 for item in golden_items if item.get("difficulty", "easy") == "hard")
-    total = len(golden_items)
+    answerable_items = [
+        item for item in golden_items if item.get("difficulty", "easy") != "unanswerable"
+    ]
+    easy_count = sum(1 for item in answerable_items if item.get("difficulty", "easy") == "easy")
+    hard_count = sum(1 for item in answerable_items if item.get("difficulty", "easy") == "hard")
+    total = len(answerable_items)
 
     def _empty_slice(count: int) -> dict[str, Any]:
         return {
@@ -176,6 +186,7 @@ def _build_skipped_embedder_report(
             "all": _empty_slice(total),
         },
         "questions": [],
+        "retrieval_ms_by_qid": {},
     }
     if error:
         result["error"] = error
@@ -191,7 +202,7 @@ def _evaluate_single_embedder(
     golden_items: list[dict[str, Any]],
     top_k: int,
 ) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
-    """Run ingestion and top-k retrieval for one embedder across all golden questions."""
+    """Run ingestion and top-k retrieval for one embedder across golden questions."""
     model_label = "intellidesk_local_hash" if embedder_key == "hash" else embed_model
     k_values = tuple(sorted({1, 3, 5, top_k}))
     embed_fn = get_embedding_function(
@@ -206,6 +217,7 @@ def _evaluate_single_embedder(
     ingested_chunks = 0
     per_question: list[dict[str, Any]] = []
     chunks_by_qid: dict[str, list[dict[str, Any]]] = {}
+    retrieval_ms_by_qid: dict[str, float] = {}
 
     try:
         for pdf_path in pdf_paths:
@@ -227,15 +239,20 @@ def _evaluate_single_embedder(
                 client=chroma_client,
                 embedding_function=embed_fn,
             )
-            retrieval_ms = (time.perf_counter() - t0) * 1000.0
+            retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             chunks_by_qid[item["id"]] = chunks
+            retrieval_ms_by_qid[item["id"]] = retrieval_ms
+
+            difficulty = item.get("difficulty", "easy")
+            if difficulty == "unanswerable":
+                continue
 
             record: dict[str, Any] = {
                 "id": item["id"],
                 "pdf": item["pdf"],
                 "source_page": item["source_page"],
-                "difficulty": item.get("difficulty", "easy"),
-                "retrieval_ms": round(retrieval_ms, 3),
+                "difficulty": difficulty,
+                "retrieval_ms": retrieval_ms,
                 "hits": {},
             }
             for k_val in k_values:
@@ -278,22 +295,26 @@ def _evaluate_single_embedder(
             "all": all_summary,
         },
         "questions": per_question,
+        "retrieval_ms_by_qid": retrieval_ms_by_qid,
     }
     return report, chunks_by_qid
 
 
 def _classify_failure_group(
     *,
-    retrieval_page_hit: bool,
+    all_facts_in_context: bool,
+    is_refusal: bool,
     all_facts_present: bool,
-    judge_score: float | None,
+    judge_verdict: str | None,
 ) -> str:
-    if not retrieval_page_hit:
-        return "retrieval_missed"
-    if not all_facts_present:
-        return "retrieval_hit_facts_missing"
-    if judge_score is not None and judge_score < 1.0:
-        return "facts_present_judge_disagreed"
+    if not all_facts_in_context:
+        return "answer_not_in_context"
+    if (
+        is_refusal
+        or not all_facts_present
+        or (judge_verdict is not None and judge_verdict != "correct")
+    ):
+        return "answer_in_context_generation_fail"
     return "passed"
 
 
@@ -309,8 +330,9 @@ async def _run_answer_and_judge_suite(
     ollama_url: str,
     ollama_available: bool,
     primary_embedder: str,
+    max_context_chars: int | None = None,
 ) -> dict[str, Any]:
-    """Run answer generation, deterministic fact match, and Ollama judge on sampled questions."""
+    """Run answer generation, context fact checks, refusal detection, and reference judge."""
     sampled_easy = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "easy")
     sampled_hard = sum(1 for item in sampled_items if item.get("difficulty", "easy") == "hard")
 
@@ -325,8 +347,26 @@ async def _run_answer_and_judge_suite(
             "completed_samples": 0,
             "easy_samples": sampled_easy,
             "hard_samples": sampled_hard,
+            "headline_correct_count": None,
+            "headline_accuracy": None,
+            "headline_accuracy_ci95": None,
+            "non_refusal_count": 0,
+            "non_refusal_correct_count": None,
+            "non_refusal_accuracy": None,
             "mean_score": None,
+            "refusal_count": None,
+            "refusal_rate": None,
+            "refusal_ci95": None,
+            "answer_in_context_count": None,
+            "answer_in_context_rate": None,
+            "answer_in_context_ci95": None,
+            "refusal_when_answer_in_context_count": None,
+            "refusal_when_answer_in_context_rate": None,
+            "judge_verdict_counts": None,
             "mean_fact_match": None,
+            "legacy_fact_recall": None,
+            "legacy_fact_pass_count": None,
+            "legacy_fact_pass_rate": None,
             "fact_pass_count": None,
             "fact_pass_rate": None,
             "fact_pass_ci95": None,
@@ -348,14 +388,20 @@ async def _run_answer_and_judge_suite(
             return _skipped("skipped_no_anthropic_api_key")
 
     e2e_latencies_ms: list[float] = []
-    faithfulness_scores: list[float] = []
-    fact_match_scores: list[float] = []
-    fact_pass_count = 0
+    curated_fact_scores: list[float] = []
+    legacy_fact_scores: list[float] = []
+    curated_fact_pass_count = 0
+    legacy_fact_pass_count = 0
+    answer_in_context_count = 0
+    refusal_count = 0
+    refusal_in_context_count = 0
+    verdict_counts: dict[str, int] = {v: 0 for v in VALID_JUDGE_VERDICTS}
+    non_refusal_correct_count = 0
+    non_refusal_judged_count = 0
     records: list[dict[str, Any]] = []
     group_counts: dict[str, int] = {
-        "retrieval_missed": 0,
-        "retrieval_hit_facts_missing": 0,
-        "facts_present_judge_disagreed": 0,
+        "answer_not_in_context": 0,
+        "answer_in_context_generation_fail": 0,
         "passed": 0,
     }
     status = "completed"
@@ -378,9 +424,12 @@ async def _run_answer_and_judge_suite(
             for idx, chunk in enumerate(chunks[:5])
         ]
         retrieval_page_hit = any(entry["hit"] for entry in retrieved_top_5)
+        answer_context = build_answer_context(chunks, max_context_chars=max_context_chars)
+        required_facts = item.get("required_facts") or []
+        context_check = check_facts_in_context(answer_context, required_facts)
 
         answer = ""
-        verdict: dict[str, Any] = {"score": None, "reason": ""}
+        verdict: dict[str, Any] = {"verdict": None, "score": None, "reason": ""}
         e2e_ms: float | None = None
         fatal_error = False
         for attempt in range(2):
@@ -389,21 +438,26 @@ async def _run_answer_and_judge_suite(
                 answer = await generate_grounded_answer(
                     item["question"],
                     chunks,
+                    context=answer_context,
                     answer_model=answer_model,
                     ollama_url=ollama_url,
                     answer_provider=answer_provider,
                 )
                 e2e_ms = rec["retrieval_ms"] + (time.perf_counter() - t_e2e_start) * 1000.0
                 if ollama_available:
-                    verdict = await judge_faithfulness(
+                    verdict = await judge_reference_based(
                         item["question"],
-                        chunks,
+                        item["expected_answer"],
                         answer,
                         judge_model=judge_model,
                         ollama_url=ollama_url,
                     )
                 else:
-                    verdict = {"score": None, "reason": "skipped_ollama_unavailable"}
+                    verdict = {
+                        "verdict": None,
+                        "score": None,
+                        "reason": "skipped_ollama_unavailable",
+                    }
                 break
             except (HTTPException, httpx.HTTPError, ValueError) as exc:
                 msg = str(exc.detail if isinstance(exc, HTTPException) else exc)
@@ -413,7 +467,7 @@ async def _run_answer_and_judge_suite(
                 if is_transient and attempt == 0:
                     continue
                 if is_transient:
-                    verdict = {"score": None, "reason": f"transient_error: {msg}"}
+                    verdict = {"verdict": None, "score": None, "reason": f"transient_error: {msg}"}
                     break
                 status = (
                     "failed_anthropic_error"
@@ -427,19 +481,41 @@ async def _run_answer_and_judge_suite(
         if fatal_error:
             break
 
-        fact_check = compute_deterministic_fact_match(answer, item["expected_answer"])
+        refusal_check = detect_refusal(answer)
+        judge_verdict = verdict.get("verdict")
+        is_refusal = bool(refusal_check["is_refusal"] or judge_verdict == "refusal")
+        curated_check = compute_curated_fact_match(answer, required_facts)
+        legacy_check = compute_deterministic_fact_match(answer, item["expected_answer"])
+
         if e2e_ms is not None:
             e2e_latencies_ms.append(e2e_ms)
-        if verdict["score"] is not None:
-            faithfulness_scores.append(float(verdict["score"]))
-        fact_match_scores.append(fact_check["fact_match_score"])
-        if fact_check["all_facts_present"]:
-            fact_pass_count += 1
+        if judge_verdict in verdict_counts:
+            verdict_counts[str(judge_verdict)] += 1
+        if is_refusal:
+            refusal_count += 1
+        elif verdict.get("score") is not None:
+            non_refusal_judged_count += 1
+            if judge_verdict == "correct":
+                non_refusal_correct_count += 1
+
+        if context_check["all_facts_in_context"]:
+            answer_in_context_count += 1
+            if is_refusal:
+                refusal_in_context_count += 1
+
+        curated_fact_scores.append(curated_check["fact_match_score"])
+        if curated_check["all_facts_present"]:
+            curated_fact_pass_count += 1
+
+        legacy_fact_scores.append(legacy_check["fact_match_score"])
+        if legacy_check["all_facts_present"]:
+            legacy_fact_pass_count += 1
 
         group = _classify_failure_group(
-            retrieval_page_hit=retrieval_page_hit,
-            all_facts_present=fact_check["all_facts_present"],
-            judge_score=verdict["score"],
+            all_facts_in_context=context_check["all_facts_in_context"],
+            is_refusal=is_refusal,
+            all_facts_present=curated_check["all_facts_present"],
+            judge_verdict=judge_verdict,
         )
         group_counts[group] += 1
 
@@ -451,12 +527,17 @@ async def _run_answer_and_judge_suite(
                 "difficulty": rec["difficulty"],
                 "question": item["question"],
                 "expected_answer": item["expected_answer"],
-                "expected_facts": fact_check["expected_facts"],
+                "required_facts": curated_check["required_facts"],
+                "expected_facts": curated_check["required_facts"],
                 "retrieved_top_5": retrieved_top_5,
                 "retrieval_page_hit_at_5": retrieval_page_hit,
+                "context_check": context_check,
                 "generated_answer": answer,
+                "refusal_check": refusal_check,
+                "is_refusal": is_refusal,
                 "faithfulness": verdict,
-                "fact_check": fact_check,
+                "fact_check": curated_check,
+                "legacy_fact_check": legacy_check,
                 "failure_group": group,
                 "e2e_ms": round(e2e_ms, 3) if e2e_ms is not None else None,
             }
@@ -468,7 +549,24 @@ async def _run_answer_and_judge_suite(
         await _release_ollama_chat_model(ollama_url, judge_model)
 
     completed_n = len(records)
-    fact_pass_ci = wilson_interval(fact_pass_count, completed_n) if completed_n else None
+    judged_total = sum(verdict_counts.values())
+    headline_correct = verdict_counts["correct"] if judged_total else 0
+    headline_accuracy = (
+        round(headline_correct / completed_n, 4) if (completed_n and judged_total) else None
+    )
+    headline_ci = (
+        wilson_interval(headline_correct, completed_n) if (completed_n and judged_total) else None
+    )
+
+    non_refusal_acc = (
+        round(non_refusal_correct_count / non_refusal_judged_count, 4)
+        if non_refusal_judged_count
+        else None
+    )
+    fact_pass_ci = wilson_interval(curated_fact_pass_count, completed_n) if completed_n else None
+    refusal_ci = wilson_interval(refusal_count, completed_n) if completed_n else None
+    context_ci = wilson_interval(answer_in_context_count, completed_n) if completed_n else None
+
     result: dict[str, Any] = {
         "status": status,
         "embedder": primary_embedder,
@@ -479,19 +577,49 @@ async def _run_answer_and_judge_suite(
         "completed_samples": completed_n,
         "easy_samples": sampled_easy,
         "hard_samples": sampled_hard,
-        "mean_score": (
-            round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
-            if faithfulness_scores
+        "headline_correct_count": headline_correct if judged_total else None,
+        "headline_accuracy": headline_accuracy,
+        "headline_accuracy_ci95": [headline_ci[0], headline_ci[1]] if headline_ci else None,
+        "non_refusal_count": non_refusal_judged_count,
+        "non_refusal_correct_count": (
+            non_refusal_correct_count if non_refusal_judged_count else None
+        ),
+        "non_refusal_accuracy": non_refusal_acc,
+        "mean_score": non_refusal_acc,
+        "refusal_count": refusal_count if completed_n else None,
+        "refusal_rate": round(refusal_count / completed_n, 4) if completed_n else None,
+        "refusal_ci95": [refusal_ci[0], refusal_ci[1]] if refusal_ci else None,
+        "answer_in_context_count": answer_in_context_count if completed_n else None,
+        "answer_in_context_rate": (
+            round(answer_in_context_count / completed_n, 4) if completed_n else None
+        ),
+        "answer_in_context_ci95": [context_ci[0], context_ci[1]] if context_ci else None,
+        "refusal_when_answer_in_context_count": (
+            refusal_in_context_count if completed_n else None
+        ),
+        "refusal_when_answer_in_context_rate": (
+            round(refusal_in_context_count / answer_in_context_count, 4)
+            if answer_in_context_count
             else None
         ),
+        "judge_verdict_counts": verdict_counts if judged_total else None,
         "mean_fact_match": (
-            round(sum(fact_match_scores) / len(fact_match_scores), 4)
-            if fact_match_scores
+            round(sum(curated_fact_scores) / len(curated_fact_scores), 4)
+            if curated_fact_scores
             else None
         ),
-        "fact_pass_count": fact_pass_count if completed_n else None,
-        "fact_pass_rate": round(fact_pass_count / completed_n, 4) if completed_n else None,
+        "fact_pass_count": curated_fact_pass_count if completed_n else None,
+        "fact_pass_rate": round(curated_fact_pass_count / completed_n, 4) if completed_n else None,
         "fact_pass_ci95": [fact_pass_ci[0], fact_pass_ci[1]] if fact_pass_ci else None,
+        "legacy_fact_recall": (
+            round(sum(legacy_fact_scores) / len(legacy_fact_scores), 4)
+            if legacy_fact_scores
+            else None
+        ),
+        "legacy_fact_pass_count": legacy_fact_pass_count if completed_n else None,
+        "legacy_fact_pass_rate": (
+            round(legacy_fact_pass_count / completed_n, 4) if completed_n else None
+        ),
         "failure_group_counts": group_counts if completed_n else None,
         "end_to_end_latency_ms": summarize_latencies(e2e_latencies_ms),
         "questions": records,
@@ -499,6 +627,221 @@ async def _run_answer_and_judge_suite(
     if err_msg:
         result["error"] = err_msg
     return result
+
+
+async def _run_unanswerable_abstention_suite(
+    *,
+    unanswerable_items: list[dict[str, Any]],
+    retrieval_ms_by_qid: dict[str, float],
+    primary_chunks: dict[str, list[dict[str, Any]]],
+    top_k: int,
+    answer_provider: str,
+    answer_model: str,
+    ollama_url: str,
+    ollama_available: bool,
+    primary_embedder: str,
+    max_context_chars: int | None = None,
+) -> dict[str, Any]:
+    """Evaluate abstention accuracy separately on unanswerable in-domain questions."""
+    def _skipped(status: str, error: str | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "status": status,
+            "embedder": primary_embedder,
+            "answer_provider": answer_provider,
+            "answer_model": answer_model,
+            "total_unanswerable": len(unanswerable_items),
+            "completed_samples": 0,
+            "abstained_count": None,
+            "hallucinated_count": None,
+            "abstention_accuracy": None,
+            "abstention_ci95": None,
+            "end_to_end_latency_ms": summarize_latencies([]),
+            "questions": [],
+        }
+        if error:
+            payload["error"] = error
+        return payload
+
+    if not unanswerable_items:
+        return _skipped("skipped_no_unanswerable_items")
+    if answer_provider == "ollama" and not ollama_available:
+        return _skipped("skipped_ollama_unavailable")
+    if answer_provider == "anthropic":
+        api_key = (
+            os.getenv("ANTHROPIC_API_KEY", "").strip() or app_config.ANTHROPIC_API_KEY
+        ).strip()
+        if not api_key:
+            return _skipped("skipped_no_anthropic_api_key")
+
+    e2e_latencies_ms: list[float] = []
+    abstained_count = 0
+    records: list[dict[str, Any]] = []
+    status = "completed"
+    err_msg: str | None = None
+
+    for item in unanswerable_items:
+        qid = item["id"]
+        chunks = primary_chunks.get(qid, [])[:top_k]
+        answer_context = build_answer_context(chunks, max_context_chars=max_context_chars)
+        answer = ""
+        e2e_ms: float | None = None
+        fatal_error = False
+
+        for attempt in range(2):
+            try:
+                t0 = time.perf_counter()
+                answer = await generate_grounded_answer(
+                    item["question"],
+                    chunks,
+                    context=answer_context,
+                    answer_model=answer_model,
+                    ollama_url=ollama_url,
+                    answer_provider=answer_provider,
+                )
+                e2e_ms = retrieval_ms_by_qid.get(qid, 0.0) + (time.perf_counter() - t0) * 1000.0
+                break
+            except (HTTPException, httpx.HTTPError, ValueError) as exc:
+                msg = str(exc.detail if isinstance(exc, HTTPException) else exc)
+                is_transient = isinstance(exc, ValueError) or (
+                    isinstance(exc, HTTPException) and "empty response" in msg.lower()
+                )
+                if is_transient and attempt == 0:
+                    continue
+                status = (
+                    "failed_anthropic_error"
+                    if answer_provider == "anthropic"
+                    else "failed_ollama_error"
+                )
+                err_msg = msg
+                fatal_error = True
+                break
+
+        if fatal_error:
+            break
+
+        refusal_check = detect_refusal(answer)
+        abstained = bool(refusal_check["is_refusal"])
+        if abstained:
+            abstained_count += 1
+        if e2e_ms is not None:
+            e2e_latencies_ms.append(e2e_ms)
+
+        records.append(
+            {
+                "id": qid,
+                "question": item["question"],
+                "generated_answer": answer,
+                "abstained": abstained,
+                "matched_pattern": refusal_check["matched_pattern"],
+                "e2e_ms": round(e2e_ms, 3) if e2e_ms is not None else None,
+            }
+        )
+
+    if ollama_available and answer_provider == "ollama":
+        await _release_ollama_chat_model(ollama_url, answer_model)
+
+    completed_n = len(records)
+    acc_ci = wilson_interval(abstained_count, completed_n) if completed_n else None
+    result: dict[str, Any] = {
+        "status": status,
+        "embedder": primary_embedder,
+        "answer_provider": answer_provider,
+        "answer_model": answer_model,
+        "total_unanswerable": len(unanswerable_items),
+        "completed_samples": completed_n,
+        "abstained_count": abstained_count if completed_n else None,
+        "hallucinated_count": (completed_n - abstained_count) if completed_n else None,
+        "abstention_accuracy": round(abstained_count / completed_n, 4) if completed_n else None,
+        "abstention_ci95": [acc_ci[0], acc_ci[1]] if acc_ci else None,
+        "end_to_end_latency_ms": summarize_latencies(e2e_latencies_ms),
+        "questions": records,
+    }
+    if err_msg:
+        result["error"] = err_msg
+    return result
+
+
+async def evaluate_judge_agreement(
+    *,
+    human_labels_path: Path = HUMAN_LABELS_PATH,
+    ollama_available: bool,
+    ollama_url: str,
+    judge_model: str,
+) -> dict[str, Any]:
+    """Compare reference-based judge verdicts against filled human_labels.json annotations."""
+    if not human_labels_path.exists():
+        return {
+            "status": "skipped_missing_human_labels_file",
+            "human_labels_path": str(human_labels_path),
+            "judge_model": judge_model,
+            "total_template_items": 0,
+            "num_labeled": 0,
+            "percent_agreement": None,
+            "cohens_kappa": None,
+            "confusion_matrix": None,
+        }
+
+    raw = json.loads(human_labels_path.read_text(encoding="utf-8"))
+    human_items: list[dict[str, Any]] = (
+        raw.get("items", []) if isinstance(raw, dict) else list(raw)
+    )
+    labeled_items = [
+        item
+        for item in human_items
+        if item.get("human_label") is not None
+        and str(item["human_label"]).strip().lower() in VALID_JUDGE_VERDICTS
+    ]
+    if not labeled_items:
+        return {
+            "status": "pending_human_labels",
+            "human_labels_path": str(human_labels_path),
+            "judge_model": judge_model,
+            "total_template_items": len(human_items),
+            "num_labeled": 0,
+            "percent_agreement": None,
+            "cohens_kappa": None,
+            "confusion_matrix": None,
+        }
+
+    if not ollama_available:
+        return {
+            "status": "skipped_ollama_unavailable",
+            "human_labels_path": str(human_labels_path),
+            "judge_model": judge_model,
+            "total_template_items": len(human_items),
+            "num_labeled": len(labeled_items),
+            "percent_agreement": None,
+            "cohens_kappa": None,
+            "confusion_matrix": None,
+        }
+
+    judge_verdicts: dict[str, str] = {}
+    judge_details: list[dict[str, Any]] = []
+    for item in labeled_items:
+        qid = str(item["id"])
+        verdict = await judge_reference_based(
+            str(item["question"]),
+            str(item["expected_answer"]),
+            str(item["generated_answer"]),
+            judge_model=judge_model,
+            ollama_url=ollama_url,
+        )
+        judge_verdicts[qid] = str(verdict["verdict"])
+        judge_details.append(
+            {
+                "id": qid,
+                "human_label": str(item["human_label"]).strip().lower(),
+                "judge_verdict": verdict["verdict"],
+                "reason": verdict.get("reason", ""),
+            }
+        )
+
+    await _release_ollama_chat_model(ollama_url, judge_model)
+    agreement = compute_judge_agreement(human_items, judge_verdicts)
+    agreement["human_labels_path"] = str(human_labels_path)
+    agreement["judge_model"] = judge_model
+    agreement["items"] = judge_details
+    return agreement
 
 
 async def evaluate_rag(
@@ -513,12 +856,19 @@ async def evaluate_rag(
     available_models: list[str] | None = None,
     embedders: tuple[str, ...] = EMBEDDER_ORDER,
     faithfulness_samples: int | None = 20,
+    max_context_chars: int | None = None,
     pdf_dir: Path = PDF_DIR,
     golden_path: Path = GOLDEN_QA_PATH,
 ) -> dict[str, Any]:
-    """Run RAG evaluation for hash and Ollama embedders plus faithfulness and fact checks."""
+    """Run RAG evaluation, context/refusal checks, reference judge, and abstention suite."""
     pdf_paths = _ensure_sample_pdfs(pdf_dir)
     golden_items: list[dict[str, Any]] = json.loads(golden_path.read_text(encoding="utf-8"))
+    answerable_items = [
+        item for item in golden_items if item.get("difficulty", "easy") != "unanswerable"
+    ]
+    unanswerable_items = [
+        item for item in golden_items if item.get("difficulty", "easy") == "unanswerable"
+    ]
     models_list = available_models or []
 
     embedder_reports: dict[str, dict[str, Any]] = {}
@@ -578,8 +928,9 @@ async def evaluate_rag(
     )
     primary_report = embedder_reports[primary_key]
     primary_chunks = embedder_chunks.get(primary_key, {})
+    retrieval_ms_by_qid = primary_report.get("retrieval_ms_by_qid") or {}
 
-    sampled_items = sample_balanced_questions(golden_items, faithfulness_samples)
+    sampled_items = sample_balanced_questions(answerable_items, faithfulness_samples)
     rec_lookup = {rec["id"]: rec for rec in primary_report["questions"]}
     if primary_report.get("status") == "completed":
         faithfulness_summary = await _run_answer_and_judge_suite(
@@ -593,6 +944,19 @@ async def evaluate_rag(
             ollama_url=ollama_url,
             ollama_available=ollama_available,
             primary_embedder=primary_key,
+            max_context_chars=max_context_chars,
+        )
+        unanswerable_summary = await _run_unanswerable_abstention_suite(
+            unanswerable_items=unanswerable_items,
+            retrieval_ms_by_qid=retrieval_ms_by_qid,
+            primary_chunks=primary_chunks,
+            top_k=top_k,
+            answer_provider="ollama",
+            answer_model=answer_model,
+            ollama_url=ollama_url,
+            ollama_available=ollama_available,
+            primary_embedder=primary_key,
+            max_context_chars=max_context_chars,
         )
     else:
         faithfulness_summary = await _run_answer_and_judge_suite(
@@ -606,6 +970,19 @@ async def evaluate_rag(
             ollama_url=ollama_url,
             ollama_available=False,
             primary_embedder=primary_key,
+            max_context_chars=max_context_chars,
+        )
+        unanswerable_summary = await _run_unanswerable_abstention_suite(
+            unanswerable_items=unanswerable_items,
+            retrieval_ms_by_qid={},
+            primary_chunks={},
+            top_k=top_k,
+            answer_provider="ollama",
+            answer_model=answer_model,
+            ollama_url=ollama_url,
+            ollama_available=False,
+            primary_embedder=primary_key,
+            max_context_chars=max_context_chars,
         )
 
     answer_comparisons: dict[str, dict[str, Any]] = {"ollama": faithfulness_summary}
@@ -625,19 +1002,22 @@ async def evaluate_rag(
             ollama_url=ollama_url,
             ollama_available=ollama_available,
             primary_embedder=primary_key,
+            max_context_chars=max_context_chars,
         )
 
     return {
         "status": "completed" if ollama_available else "retrieval_only_ollama_unavailable",
         "num_pdfs": len(pdf_paths),
         "ingested_chunks": primary_report["ingested_chunks"],
-        "num_questions": len(golden_items),
+        "num_questions": len(answerable_items),
+        "num_unanswerable": len(unanswerable_items),
         "top_k": top_k,
         "primary_embedder": primary_key,
         "embedders": embedder_reports,
         "hit_at_k": primary_report["hit_at_k"],
         "retrieval_latency_ms": primary_report["retrieval_latency_ms"],
         "faithfulness": faithfulness_summary,
+        "unanswerable": unanswerable_summary,
         "answer_comparisons": answer_comparisons,
         "end_to_end_latency_ms": faithfulness_summary["end_to_end_latency_ms"],
         "questions": primary_report["questions"],
@@ -982,29 +1362,94 @@ def _collect_outlier_notes(report: dict[str, Any]) -> list[str]:
     return notes
 
 
+def _format_rate_count(
+    rate: float | None,
+    count: int | None,
+    denom: int | None,
+    ci: list[float] | None,
+    status: str,
+) -> str:
+    if rate is None or count is None or not denom:
+        return f"N/A ({status})"
+    ci_str = f" {_format_ci(ci)}" if ci else ""
+    return f"{rate:.4f}{ci_str} ({count}/{denom})"
+
+
 def _format_comparison_row(comp: dict[str, Any]) -> str:
     status = comp["status"]
     label = f"`{comp['answer_model']}` (`{comp['answer_provider']}`)"
     judge_label = f"`{comp['judge_model']}`"
     n_str = f"{comp['sample_size']} ({comp['easy_samples']} easy / {comp['hard_samples']} hard)"
-    if comp["completed_samples"] == 0:
+    completed = comp["completed_samples"]
+    if completed == 0:
         na = f"N/A ({status})"
-        return f"| {label} | {judge_label} | {n_str} | {na} | {na} | {na} | {na} |"
-    judge_str = f"{comp['mean_score']:.4f}" if comp["mean_score"] is not None else f"N/A ({status})"
-    recall_str = (
+        return " | ".join([f"| {label}", judge_label, n_str, *([na] * 10)]) + " |"
+
+    headline_str = _format_rate_count(
+        comp.get("headline_accuracy"),
+        comp.get("headline_correct_count"),
+        completed,
+        comp.get("headline_accuracy_ci95"),
+        status,
+    )
+    non_ref_n = comp.get("non_refusal_count") or 0
+    non_ref_acc = comp.get("non_refusal_accuracy")
+    non_ref_c = comp.get("non_refusal_correct_count")
+    non_ref_str = (
+        f"{non_ref_acc:.4f} ({non_ref_c}/{non_ref_n})"
+        if non_ref_acc is not None and non_ref_n
+        else "N/A (n=0)"
+    )
+    refusal_str = _format_rate_count(
+        comp.get("refusal_rate"),
+        comp.get("refusal_count"),
+        completed,
+        comp.get("refusal_ci95"),
+        status,
+    )
+    ctx_count = comp.get("answer_in_context_count")
+    ctx_str = _format_rate_count(
+        comp.get("answer_in_context_rate"),
+        ctx_count,
+        completed,
+        comp.get("answer_in_context_ci95"),
+        status,
+    )
+    ref_in_ctx_rate = comp.get("refusal_when_answer_in_context_rate")
+    ref_in_ctx_cnt = comp.get("refusal_when_answer_in_context_count")
+    ref_in_ctx_str = (
+        f"{ref_in_ctx_rate:.4f} ({ref_in_ctx_cnt}/{ctx_count})"
+        if ref_in_ctx_rate is not None and ctx_count
+        else "N/A (0 in-ctx)"
+    )
+    vc = comp.get("judge_verdict_counts")
+    verdicts_str = (
+        f"{vc['correct']}/{vc['incorrect']}/{vc['refusal']}"
+        if vc
+        else f"N/A ({status})"
+    )
+    curated_recall_str = (
         f"{comp['mean_fact_match']:.4f}"
         if comp["mean_fact_match"] is not None
         else f"N/A ({status})"
     )
-    all_str = (
-        f"{comp['fact_pass_rate']:.4f} {_format_ci(comp.get('fact_pass_ci95'))} "
-        f"({comp['fact_pass_count']}/{comp['completed_samples']})"
+    all_curated_str = _format_rate_count(
+        comp.get("fact_pass_rate"),
+        comp.get("fact_pass_count"),
+        completed,
+        comp.get("fact_pass_ci95"),
+        status,
     )
-    e2e = comp.get("end_to_end_latency_ms") or {}
-    e2e_str = _format_router_latency_pair(e2e, status)
+    legacy_recall_str = (
+        f"{comp['legacy_fact_recall']:.4f}"
+        if comp.get("legacy_fact_recall") is not None
+        else f"N/A ({status})"
+    )
+    e2e_str = _format_router_latency_pair(comp.get("end_to_end_latency_ms") or {}, status)
     return (
-        f"| {label} | {judge_label} | {n_str} | {judge_str} | "
-        f"{recall_str} | {all_str} | {e2e_str} |"
+        f"| {label} | {judge_label} | {n_str} | {headline_str} | {non_ref_str} | "
+        f"{refusal_str} | {ctx_str} | {ref_in_ctx_str} | {verdicts_str} | "
+        f"{curated_recall_str} | {all_curated_str} | {legacy_recall_str} | {e2e_str} |"
     )
 
 
@@ -1027,9 +1472,10 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         f"- **Ollama URL:** `{report['ollama_url']}` (reachable: `{report['ollama_available']}`)",
         f"- **Embed Model (Ollama):** `{report.get('embed_model', DEFAULT_OLLAMA_EMBED_MODEL)}`",
         f"- **Answer Model(s):** {answer_models_desc}",
-        f"- **Judge Model (Separate):** `{judge_model_name}`",
+        f"- **Judge Model (Reference-Based, Separate):** `{judge_model_name}`",
         f"- **Router LLM Model:** `{report['router']['model']}`",
-        f"- **Corpus:** `{rag['num_pdfs']}` PDFs, `{rag['num_questions']}` questions",
+        f"- **Corpus:** `{rag['num_pdfs']}` PDFs, `{rag['num_questions']}` answerable + "
+        f"`{rag.get('num_unanswerable', 0)}` unanswerable questions",
         "",
         "## RAG Retrieval Comparison (Easy vs Hard)",
         "",
@@ -1063,13 +1509,77 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
             f"## RAG Generation & Fact-Check Summary "
             f"(Answer: {answer_models_desc} | Judge: `{judge_model_name}`)",
             "",
-            "| Answer Model (Provider) | Judge Model | Sampled Qs | Mean LLM Judge Score | "
-            "Expected-Fact Recall | All-Facts-Present (95% CI) | E2E Latency |",
-            "|---|---|---:|---:|---:|---:|---:|",
+            "| Answer Model (Provider) | Judge Model | Sampled Qs | "
+            "Headline Accuracy (`correct` / All) | Non-Refusal Accuracy (`N`) | "
+            "Refusal Rate | Answer-in-Context Rate | Refusal-When-In-Context | "
+            "Verdicts (`C`/`I`/`R`) | Curated Fact Recall | "
+            "Curated All-Facts (95% CI) | Legacy Fact Recall | E2E Latency |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
     for comp in comparisons.values():
         lines.append(_format_comparison_row(comp))
+
+    unans = rag.get("unanswerable") or {}
+    lines.extend(
+        [
+            "",
+            "## Unanswerable Question Abstention Summary (Separate from Answerable)",
+            "",
+            "| Answer Model (Provider) | Unanswerable Qs | Abstention Accuracy (95% CI) | "
+            "Hallucinated | E2E Latency |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    if unans:
+        u_status = unans["status"]
+        u_label = f"`{unans['answer_model']}` (`{unans['answer_provider']}`)"
+        u_total = unans["total_unanswerable"]
+        if unans.get("completed_samples"):
+            u_acc = _format_rate_count(
+                unans.get("abstention_accuracy"),
+                unans.get("abstained_count"),
+                unans["completed_samples"],
+                unans.get("abstention_ci95"),
+                u_status,
+            )
+            u_hal = str(unans.get("hallucinated_count"))
+            u_lat = _format_router_latency_pair(
+                unans.get("end_to_end_latency_ms") or {}, u_status
+            )
+        else:
+            na = f"N/A ({u_status})"
+            u_acc, u_hal, u_lat = na, na, na
+        lines.append(f"| {u_label} | {u_total} | {u_acc} | {u_hal} | {u_lat} |")
+
+    agreement = report.get("judge_agreement")
+    if agreement is not None:
+        lines.extend(
+            [
+                "",
+                "## Reference Judge Agreement vs Human Labels",
+                "",
+                f"- **Status:** `{agreement['status']}` "
+                f"(labeled: `{agreement.get('num_labeled', 0)}` / "
+                f"`{agreement.get('total_template_items', 0)}`)",
+            ]
+        )
+        if agreement.get("status") == "completed":
+            lines.extend(
+                [
+                    f"- **Judge Model:** `{agreement.get('judge_model')}`",
+                    f"- **Percent Agreement:** `{agreement['percent_agreement']:.4f}` "
+                    f"({agreement.get('exact_matches')}/{agreement.get('num_labeled')})",
+                    f"- **Cohen's Kappa:** `{agreement['cohens_kappa']:.4f}`",
+                ]
+            )
+            cm = agreement.get("confusion_matrix")
+            if cm:
+                lines.extend(["", "| Human \\ Judge | " + " | ".join(VALID_JUDGE_VERDICTS) + " |"])
+                lines.append("|---|" + "|".join(["---:"] * len(VALID_JUDGE_VERDICTS)) + "|")
+                for h_lab in VALID_JUDGE_VERDICTS:
+                    row_vals = " | ".join(str(cm[h_lab][j_lab]) for j_lab in VALID_JUDGE_VERDICTS)
+                    lines.append(f"| `{h_lab}` | {row_vals} |")
 
     lines.extend(
         [
@@ -1130,13 +1640,12 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
 
 
 def render_error_analysis_markdown(report: dict[str, Any]) -> str:
-    """Render per-question failure analysis grouped into (a), (b), (c), and passed."""
+    """Render per-question failure analysis split by context-contains-facts vs generation."""
     faith = report["rag"]["faithfulness"]
     questions = faith.get("questions") or []
     counts = faith.get("failure_group_counts") or {
-        "retrieval_missed": 0,
-        "retrieval_hit_facts_missing": 0,
-        "facts_present_judge_disagreed": 0,
+        "answer_not_in_context": 0,
+        "answer_in_context_generation_fail": 0,
         "passed": 0,
     }
     total = len(questions)
@@ -1148,6 +1657,12 @@ def render_error_analysis_markdown(report: dict[str, Any]) -> str:
         share = f"{(count / total):.4f}" if total else "N/A"
         return f"| {label} | {count} | {share} |"
 
+    in_ctx_rate = faith.get("answer_in_context_rate")
+    ref_rate = faith.get("refusal_rate")
+    ref_in_ctx_rate = faith.get("refusal_when_answer_in_context_rate")
+    headline_acc = faith.get("headline_accuracy")
+    non_ref_acc = faith.get("non_refusal_accuracy")
+
     lines = [
         f"# IntelliDesk Error Analysis ({report['timestamp']})",
         "",
@@ -1156,29 +1671,46 @@ def render_error_analysis_markdown(report: dict[str, Any]) -> str:
         f"- **Judge Model:** `{faith['judge_model']}`",
         f"- **Sampled Questions:** `{faith['sample_size']}` (completed: `{total}`)",
         f"- **Status:** `{faith['status']}`",
+        f"- **Headline Accuracy (`correct` / All):** "
+        f"`{f'{headline_acc:.4f}' if headline_acc is not None else 'N/A'}`",
+        f"- **Non-Refusal Accuracy (`N={faith.get('non_refusal_count', 0)}`):** "
+        f"`{f'{non_ref_acc:.4f}' if non_ref_acc is not None else 'N/A'}`",
+        f"- **Answer-in-Context Rate:** "
+        f"`{f'{in_ctx_rate:.4f}' if in_ctx_rate is not None else 'N/A'}` "
+        f"({faith.get('answer_in_context_count')}/{total})",
+        f"- **Refusal Rate:** "
+        f"`{f'{ref_rate:.4f}' if ref_rate is not None else 'N/A'}` "
+        f"({faith.get('refusal_count')}/{total})",
+        f"- **Refusal-When-Answer-in-Context Rate:** "
+        f"`{f'{ref_in_ctx_rate:.4f}' if ref_in_ctx_rate is not None else 'N/A'}` "
+        f"({faith.get('refusal_when_answer_in_context_count')}/"
+        f"{faith.get('answer_in_context_count')})",
         "",
         "## Failure Group Counts",
         "",
         "| Group | Count | Share |",
         "|---|---:|---:|",
         _group_row(
-            "(a) Retrieval missed (expected page not in top-5)", counts["retrieval_missed"]
+            "(i) Answer not in context (retrieval/chunking)",
+            counts["answer_not_in_context"],
         ),
         _group_row(
-            "(b) Retrieval hit, facts missing", counts["retrieval_hit_facts_missing"]
+            "(ii) Answer in context, generation failed (refusal/incorrect)",
+            counts["answer_in_context_generation_fail"],
         ),
         _group_row(
-            "(c) Facts present, judge disagreed (`< 1.0`)",
-            counts["facts_present_judge_disagreed"],
+            "Passed (answer in context, all curated facts, judge `correct`)",
+            counts["passed"],
         ),
-        _group_row("Passed (hit@5, all facts present, judge `1.0`)", counts["passed"]),
         "",
     ]
 
     group_specs = (
-        ("retrieval_missed", "## (a) Retrieval Missed"),
-        ("retrieval_hit_facts_missing", "## (b) Retrieval Hit but Facts Missing"),
-        ("facts_present_judge_disagreed", "## (c) Facts Present but Judge Disagreed"),
+        ("answer_not_in_context", "## (i) Answer Not in Context (Retrieval/Chunking)"),
+        (
+            "answer_in_context_generation_fail",
+            "## (ii) Answer in Context but Failed (Generation / Refusal)",
+        ),
         ("passed", "## Passed"),
     )
     for group_key, heading in group_specs:
@@ -1189,6 +1721,8 @@ def render_error_analysis_markdown(report: dict[str, Any]) -> str:
             continue
         for rec in bucket:
             fc = rec["fact_check"]
+            cc = rec["context_check"]
+            legacy = rec["legacy_fact_check"]
             judge = rec["faithfulness"]
             header_loc = f"{rec['difficulty']}, `{rec['pdf']}` p.{rec['source_page']}"
             lines.extend(
@@ -1197,11 +1731,18 @@ def render_error_analysis_markdown(report: dict[str, Any]) -> str:
                     "",
                     f"- **Question:** {rec['question']}",
                     f"- **Expected Answer:** {rec['expected_answer']}",
-                    f"- **Expected Facts:** `{fc['expected_facts']}`",
+                    f"- **Required Facts:** `{fc['required_facts']}`",
+                    f"- **Context Contains Facts (`all={cc['all_facts_in_context']}`):** "
+                    f"in=`{cc['facts_in_context']}` | missing=`{cc['facts_missing_from_context']}`",
                     f"- **Generated Answer:** {rec['generated_answer']}",
-                    f"- **Matched Facts:** `{fc['matched_facts']}`",
-                    f"- **Missing Facts:** `{fc['missing_facts']}`",
-                    f"- **Judge Score:** `{judge['score']}` — {judge.get('reason', '')}",
+                    f"- **Refusal Detected:** `{rec['is_refusal']}` "
+                    f"(pattern: `{rec['refusal_check'].get('matched_pattern')}`)",
+                    f"- **Curated Facts:** matched=`{fc['matched_facts']}` | "
+                    f"missing=`{fc['missing_facts']}` (score `{fc['fact_match_score']}`)",
+                    f"- **Legacy Fact Recall:** `{legacy['fact_match_score']}` "
+                    f"(missing=`{legacy['missing_facts']}`)",
+                    f"- **Reference Judge:** verdict=`{judge.get('verdict')}` "
+                    f"(score=`{judge.get('score')}`) — {judge.get('reason', '')}",
                     "- **Retrieved Top-5:**",
                 ]
             )
@@ -1235,8 +1776,10 @@ async def run_eval(
     embed_model: str | None = None,
     embedder: str = "both",
     faithfulness_samples: int | None = 20,
+    max_context_chars: int | None = None,
     cold_swap_samples: int = 5,
     router_strategies: tuple[str, ...] = VALID_STRATEGIES,
+    human_labels_path: Path = HUMAN_LABELS_PATH,
     error_analysis: bool = False,
     skip_llm: bool = False,
     results_dir: Path = RESULTS_DIR,
@@ -1273,6 +1816,13 @@ async def run_eval(
         available_models=available_models,
         embedders=selected_embedders,
         faithfulness_samples=faithfulness_samples,
+        max_context_chars=max_context_chars,
+    )
+    judge_agreement_report = await evaluate_judge_agreement(
+        human_labels_path=human_labels_path,
+        ollama_available=ollama_available,
+        ollama_url=ollama_url,
+        judge_model=resolved_judge,
     )
     router_reports = await evaluate_routers(
         ollama_available=ollama_available,
@@ -1299,6 +1849,7 @@ async def run_eval(
             "calibrated_on": "router_train.json (LOOCV)",
         },
         "rag": rag_report,
+        "judge_agreement": judge_agreement_report,
         "router": primary_router,
         "routers": router_reports,
     }
@@ -1322,7 +1873,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run IntelliDesk RAG and router evaluations.")
     parser.add_argument("--k", type=int, default=RETRIEVAL_TOP_K, help="Top-k for hit@k.")
     parser.add_argument("--ollama-url", default=OLLAMA_BASE_URL, help="Ollama base URL.")
-    parser.add_argument("--judge-model", default=None, help="Judge model for faithfulness.")
+    parser.add_argument("--judge-model", default=None, help="Judge model for evaluation.")
     parser.add_argument("--answer-model", default=None, help="Answer model for RAG generation.")
     parser.add_argument(
         "--answer-provider",
@@ -1355,9 +1906,15 @@ def main() -> None:
         help="Sample count for keep_alive=0 cold-swap router latency (default: 5).",
     )
     parser.add_argument(
+        "--human-labels",
+        type=Path,
+        default=HUMAN_LABELS_PATH,
+        help="Path to human_labels.json for judge agreement evaluation.",
+    )
+    parser.add_argument(
         "--error-analysis",
         action="store_true",
-        help="Write error_analysis_<timestamp>.md for sampled faithfulness questions.",
+        help="Write error_analysis_<timestamp>.md for sampled questions.",
     )
     parser.add_argument("--skip-llm", action="store_true", help="Skip Ollama-backed eval steps.")
     args = parser.parse_args()
@@ -1374,6 +1931,7 @@ def main() -> None:
             embedder=args.embedder,
             faithfulness_samples=args.faithfulness_samples,
             cold_swap_samples=args.cold_swap_samples,
+            human_labels_path=args.human_labels,
             error_analysis=args.error_analysis,
             skip_llm=args.skip_llm,
         )

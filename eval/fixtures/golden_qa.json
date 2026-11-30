@@ -5,7 +5,11 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "What default host address and port does IntelliDesk's FastAPI gateway bind to?",
-    "expected_answer": "IntelliDesk binds by default to 127.0.0.1 on port 8000."
+    "expected_answer": "IntelliDesk binds by default to 127.0.0.1 on port 8000.",
+    "required_facts": [
+      "127.0.0.1",
+      "8000"
+    ]
   },
   {
     "id": "qa-02",
@@ -13,7 +17,12 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "Which HTTP headers and middleware settings protect the FastAPI gateway?",
-    "expected_answer": "Protected endpoints require X-API-Key or Authorization Bearer tokens via require_api_key, and CORS disables allow_credentials while restricting methods to GET, POST, and OPTIONS."
+    "expected_answer": "Protected endpoints require X-API-Key or Authorization Bearer tokens via require_api_key, and CORS disables allow_credentials while restricting methods to GET, POST, and OPTIONS.",
+    "required_facts": [
+      "X-API-Key",
+      "Bearer",
+      "allow_credentials"
+    ]
   },
   {
     "id": "qa-03",
@@ -21,7 +30,12 @@
     "source_page": 2,
     "difficulty": "easy",
     "question": "What four specialized agents does the LangGraph orchestrator route across?",
-    "expected_answer": "The four agents are pdf_qa, code_review, data_analysis, and debate."
+    "expected_answer": "The four agents are pdf_qa, code_review, data_analysis, and debate.",
+    "required_facts": [
+      "pdf_qa",
+      "code_review",
+      "debate"
+    ]
   },
   {
     "id": "qa-04",
@@ -29,7 +43,11 @@
     "source_page": 2,
     "difficulty": "easy",
     "question": "What temperature and maximum recursion limit are configured for LangGraph intent routing?",
-    "expected_answer": "Intent routing runs with temperature 0, wraps input in <user_query> tags, and enforces a maximum recursion limit of 10 steps."
+    "expected_answer": "Intent routing runs with temperature 0, wraps input in <user_query> tags, and enforces a maximum recursion limit of 10 steps.",
+    "required_facts": [
+      "0",
+      "10"
+    ]
   },
   {
     "id": "qa-05",
@@ -37,7 +55,12 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "What CHUNK_SIZE, CHUNK_OVERLAP, and RETRIEVAL_TOP_K values does ChromaDB RAG use?",
-    "expected_answer": "ChromaDB RAG uses CHUNK_SIZE 1000, CHUNK_OVERLAP 200, and RETRIEVAL_TOP_K 5."
+    "expected_answer": "ChromaDB RAG uses CHUNK_SIZE 1000, CHUNK_OVERLAP 200, and RETRIEVAL_TOP_K 5.",
+    "required_facts": [
+      "1000",
+      "200",
+      "5"
+    ]
   },
   {
     "id": "qa-06",
@@ -45,7 +68,10 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "How does the RAG pipeline guard against indirect prompt injection from retrieved chunks?",
-    "expected_answer": "Retrieved chunks are wrapped inside <retrieved_document> delimiters."
+    "expected_answer": "Retrieved chunks are wrapped inside <retrieved_document> delimiters.",
+    "required_facts": [
+      "<retrieved_document>"
+    ]
   },
   {
     "id": "qa-07",
@@ -53,7 +79,11 @@
     "source_page": 4,
     "difficulty": "easy",
     "question": "Which local Ollama endpoint URL and default model does IntelliDesk target?",
-    "expected_answer": "Ollama is targeted at http://localhost:11434 using the qwen3:8b model."
+    "expected_answer": "Ollama is targeted at http://localhost:11434 using the qwen3:8b model.",
+    "required_facts": [
+      "http://localhost:11434",
+      "qwen3:8b"
+    ]
   },
   {
     "id": "qa-08",
@@ -61,7 +91,11 @@
     "source_page": 4,
     "difficulty": "easy",
     "question": "What HTTP timeout and content media type are used for chat inference and streaming?",
-    "expected_answer": "Synchronous chat uses a 120 second timeout via httpx.AsyncClient, and streaming returns text/plain responses."
+    "expected_answer": "Synchronous chat uses a 120 second timeout via httpx.AsyncClient, and streaming returns text/plain responses.",
+    "required_facts": [
+      "120",
+      "text/plain"
+    ]
   },
   {
     "id": "qa-09",
@@ -69,7 +103,11 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "Is allow_credentials enabled on IntelliDesk's CORS middleware?",
-    "expected_answer": "No, CORS middleware disables allow_credentials."
+    "expected_answer": "No, CORS middleware disables allow_credentials.",
+    "required_facts": [
+      "allow_credentials",
+      "disable"
+    ]
   },
   {
     "id": "qa-10",
@@ -77,7 +115,10 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "Are PDFs extracted as a single block or page by page before chunking?",
-    "expected_answer": "Uploaded PDFs are extracted page by page before splitting into chunks."
+    "expected_answer": "Uploaded PDFs are extracted page by page before splitting into chunks.",
+    "required_facts": [
+      "page by page"
+    ]
   },
   {
     "id": "qa-11",
@@ -85,7 +126,12 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "What are the upload size limits for PDFs, spreadsheets, and text/code files?",
-    "expected_answer": "PDFs are capped at 20 MB, spreadsheets at 50 MB, and plain text/source code at 5 MB."
+    "expected_answer": "PDFs are capped at 20 MB, spreadsheets at 50 MB, and plain text/source code at 5 MB.",
+    "required_facts": [
+      "20 MB",
+      "50 MB",
+      "5 MB"
+    ]
   },
   {
     "id": "qa-12",
@@ -93,7 +139,11 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "What streaming chunk size and total upload directory quota are enforced?",
-    "expected_answer": "Uploads stream in 64 KB chunks and enforce a 500 MB total directory quota."
+    "expected_answer": "Uploads stream in 64 KB chunks and enforce a 500 MB total directory quota.",
+    "required_facts": [
+      "64 KB",
+      "500 MB"
+    ]
   },
   {
     "id": "qa-13",
@@ -101,7 +151,11 @@
     "source_page": 2,
     "difficulty": "easy",
     "question": "Which magic-byte headers are required for PDF and XLSX uploads?",
-    "expected_answer": "PDFs must start with %PDF- and XLSX files must start with PK zip headers."
+    "expected_answer": "PDFs must start with %PDF- and XLSX files must start with PK zip headers.",
+    "required_facts": [
+      "%PDF-",
+      "PK"
+    ]
   },
   {
     "id": "qa-14",
@@ -109,7 +163,11 @@
     "source_page": 2,
     "difficulty": "easy",
     "question": "How are uploaded filenames sanitized and stored on disk?",
-    "expected_answer": "Filenames strip directory traversal paths and files are stored under random UUID hex names."
+    "expected_answer": "Filenames strip directory traversal paths and files are stored under random UUID hex names.",
+    "required_facts": [
+      "traversal",
+      "UUID"
+    ]
   },
   {
     "id": "qa-15",
@@ -117,7 +175,12 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "Which conversation roles are allowed in ChatRequest and what happens if system role is passed?",
-    "expected_answer": "Only user and assistant roles are permitted; client-supplied system roles or extra fields are rejected with HTTP 422."
+    "expected_answer": "Only user and assistant roles are permitted; client-supplied system roles or extra fields are rejected with HTTP 422.",
+    "required_facts": [
+      "user",
+      "assistant",
+      "422"
+    ]
   },
   {
     "id": "qa-16",
@@ -125,7 +188,13 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "How are closing <retrieved_document> tags handled inside untrusted documents?",
-    "expected_answer": "Closing <retrieved_document> tags inside untrusted documents are HTML-escaped prior to prompting."
+    "expected_answer": "Closing <retrieved_document> tags inside untrusted documents are HTML-escaped prior to prompting.",
+    "required_facts": [
+      [
+        "HTML-escaped",
+        "HTML-escaping"
+      ]
+    ]
   },
   {
     "id": "qa-17",
@@ -133,7 +202,10 @@
     "source_page": 4,
     "difficulty": "easy",
     "question": "How quickly must INTELLIDESK_API_KEY be rotated after a suspected leak?",
-    "expected_answer": "Suspected INTELLIDESK_API_KEY leaks require credential rotation within 15 minutes."
+    "expected_answer": "Suspected INTELLIDESK_API_KEY leaks require credential rotation within 15 minutes.",
+    "required_facts": [
+      "15 minutes"
+    ]
   },
   {
     "id": "qa-18",
@@ -141,7 +213,11 @@
     "source_page": 4,
     "difficulty": "easy",
     "question": "How long are security audit logs retained and how do unauthenticated non-loopback hosts behave?",
-    "expected_answer": "Audit logs are retained for 90 days, and non-loopback deployments without an API key fail closed with HTTP 401."
+    "expected_answer": "Audit logs are retained for 90 days, and non-loopback deployments without an API key fail closed with HTTP 401.",
+    "required_facts": [
+      "90 days",
+      "401"
+    ]
   },
   {
     "id": "qa-19",
@@ -149,7 +225,10 @@
     "source_page": 2,
     "difficulty": "easy",
     "question": "What character encoding validation is required for uploaded text files?",
-    "expected_answer": "Text files must decode cleanly as UTF-8."
+    "expected_answer": "Text files must decode cleanly as UTF-8.",
+    "required_facts": [
+      "UTF-8"
+    ]
   },
   {
     "id": "qa-20",
@@ -157,7 +236,10 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "What is the MAX_TEXT_SIZE_MB limit for source code uploads?",
-    "expected_answer": "Plain text and source code uploads are capped at MAX_TEXT_SIZE_MB 5 MB."
+    "expected_answer": "Plain text and source code uploads are capped at MAX_TEXT_SIZE_MB 5 MB.",
+    "required_facts": [
+      "5 MB"
+    ]
   },
   {
     "id": "qa-21",
@@ -165,7 +247,11 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "What was IntelliDesk's Q3 annual recurring revenue and enterprise account count?",
-    "expected_answer": "Q3 ARR reached 4.82 million USD across 142 enterprise accounts."
+    "expected_answer": "Q3 ARR reached 4.82 million USD across 142 enterprise accounts.",
+    "required_facts": [
+      "4.82 million",
+      "142"
+    ]
   },
   {
     "id": "qa-22",
@@ -173,7 +259,15 @@
     "source_page": 1,
     "difficulty": "easy",
     "question": "What were gross customer retention, APAC growth, and average contract value growth in Q3?",
-    "expected_answer": "Gross retention was 96.4 percent, APAC bookings grew 28 percent, and average contract value rose 14 percent."
+    "expected_answer": "Gross retention was 96.4 percent, APAC bookings grew 28 percent, and average contract value rose 14 percent.",
+    "required_facts": [
+      "96.4%",
+      [
+        "APAC",
+        "Asia-Pacific"
+      ],
+      "14%"
+    ]
   },
   {
     "id": "qa-23",
@@ -181,7 +275,11 @@
     "source_page": 2,
     "difficulty": "easy",
     "question": "What were the median p50 and tail p95 API latencies in Q3?",
-    "expected_answer": "Median p50 API latency was 42 milliseconds and tail p95 latency was 185 milliseconds."
+    "expected_answer": "Median p50 API latency was 42 milliseconds and tail p95 latency was 185 milliseconds.",
+    "required_facts": [
+      "42 ms",
+      "185 ms"
+    ]
   },
   {
     "id": "qa-24",
@@ -189,7 +287,11 @@
     "source_page": 2,
     "difficulty": "easy",
     "question": "What platform uptime and average GPU cluster utilization were recorded in Q3?",
-    "expected_answer": "Platform uptime achieved 99.94 percent and GPU cluster utilization averaged 67 percent."
+    "expected_answer": "Platform uptime achieved 99.94 percent and GPU cluster utilization averaged 67 percent.",
+    "required_facts": [
+      "99.94%",
+      "67%"
+    ]
   },
   {
     "id": "qa-25",
@@ -197,7 +299,11 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "How many support tickets were handled in Q3 and what was the median resolution time?",
-    "expected_answer": "Support handled 1240 tickets in Q3 with a median resolution time of 19 minutes."
+    "expected_answer": "Support handled 1240 tickets in Q3 with a median resolution time of 19 minutes.",
+    "required_facts": [
+      "1240",
+      "19 minutes"
+    ]
   },
   {
     "id": "qa-26",
@@ -205,7 +311,12 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "What was the Q3 support ticket percentage breakdown across the four agents?",
-    "expected_answer": "PDF QA was 38 percent, code review 27 percent, data analysis 22 percent, and debate 13 percent."
+    "expected_answer": "PDF QA was 38 percent, code review 27 percent, data analysis 22 percent, and debate 13 percent.",
+    "required_facts": [
+      "38%",
+      "27%",
+      "13%"
+    ]
   },
   {
     "id": "qa-27",
@@ -213,7 +324,10 @@
     "source_page": 3,
     "difficulty": "easy",
     "question": "By how much did automated RAG citations reduce repeat documentation questions?",
-    "expected_answer": "Automated RAG citations reduced repeat documentation questions by 31 percent."
+    "expected_answer": "Automated RAG citations reduced repeat documentation questions by 31 percent.",
+    "required_facts": [
+      "31%"
+    ]
   },
   {
     "id": "qa-28",
@@ -221,7 +335,11 @@
     "source_page": 4,
     "difficulty": "easy",
     "question": "What storage backend evaluation and indexing improvements are planned for Q4?",
-    "expected_answer": "Q4 priorities include PGVector storage evaluation and incremental batch PDF re-indexing."
+    "expected_answer": "Q4 priorities include PGVector storage evaluation and incremental batch PDF re-indexing.",
+    "required_facts": [
+      "PGVector",
+      "re-indexing"
+    ]
   },
   {
     "id": "qa-29",
@@ -229,7 +347,10 @@
     "source_page": 4,
     "difficulty": "easy",
     "question": "What tail p95 API latency target does engineering aim to hit in Q4?",
-    "expected_answer": "Engineering targets reducing tail p95 API latency below 150 milliseconds by year end."
+    "expected_answer": "Engineering targets reducing tail p95 API latency below 150 milliseconds by year end.",
+    "required_facts": [
+      "150 ms"
+    ]
   },
   {
     "id": "qa-30",
@@ -237,7 +358,11 @@
     "source_page": 4,
     "difficulty": "easy",
     "question": "Which workspace security features are included in the Q4 engineering roadmap?",
-    "expected_answer": "Role-based access control per workspace will ship alongside per-tenant usage quotas."
+    "expected_answer": "Role-based access control per workspace will ship alongside per-tenant usage quotas.",
+    "required_facts": [
+      "role-based access control",
+      "usage quotas"
+    ]
   },
   {
     "id": "qa-31",
@@ -245,7 +370,11 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "On which loopback network interface and TCP socket does the current IntelliDesk web server listen out of the box?",
-    "expected_answer": "IntelliDesk binds by default to 127.0.0.1 on port 8000."
+    "expected_answer": "IntelliDesk binds by default to 127.0.0.1 on port 8000.",
+    "required_facts": [
+      "127.0.0.1",
+      "8000"
+    ]
   },
   {
     "id": "qa-32",
@@ -253,7 +382,12 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "How can callers authenticate against guarded IntelliDesk routes, and which HTTP verbs are permitted across origins?",
-    "expected_answer": "Callers authenticate with X-API-Key or Authorization Bearer tokens via require_api_key, and cross-origin rules restrict verbs to GET, POST, and OPTIONS with credentials disabled."
+    "expected_answer": "Callers authenticate with X-API-Key or Authorization Bearer tokens via require_api_key, and cross-origin rules restrict verbs to GET, POST, and OPTIONS with credentials disabled.",
+    "required_facts": [
+      "X-API-Key",
+      "Bearer",
+      "OPTIONS"
+    ]
   },
   {
     "id": "qa-33",
@@ -261,7 +395,11 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "What browser cross-origin setting keeps cookies or ambient credentials from being forwarded automatically to IntelliDesk?",
-    "expected_answer": "CORS middleware disables allow_credentials."
+    "expected_answer": "CORS middleware disables allow_credentials.",
+    "required_facts": [
+      "allow_credentials",
+      "disable"
+    ]
   },
   {
     "id": "qa-34",
@@ -269,7 +407,12 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "Name the quartet of domain specialists available to IntelliDesk's stateful workflow coordinator.",
-    "expected_answer": "The four specialized agents are pdf_qa, code_review, data_analysis, and debate."
+    "expected_answer": "The four specialized agents are pdf_qa, code_review, data_analysis, and debate.",
+    "required_facts": [
+      "pdf_qa",
+      "code_review",
+      "debate"
+    ]
   },
   {
     "id": "qa-35",
@@ -277,7 +420,11 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "What sampling setting makes IntelliDesk's classifier deterministic, and how are incoming user prompts delimited?",
-    "expected_answer": "Intent routing runs with temperature 0 and wraps user text in <user_query> tags."
+    "expected_answer": "Intent routing runs with temperature 0 and wraps user text in <user_query> tags.",
+    "required_facts": [
+      "0",
+      "<user_query>"
+    ]
   },
   {
     "id": "qa-36",
@@ -285,7 +432,10 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "After how many state transitions does IntelliDesk's workflow engine halt to avoid infinite loops?",
-    "expected_answer": "Graph execution enforces a maximum recursion limit of 10 steps per request."
+    "expected_answer": "Graph execution enforces a maximum recursion limit of 10 steps per request.",
+    "required_facts": [
+      "10"
+    ]
   },
   {
     "id": "qa-37",
@@ -293,7 +443,11 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "In the current IntelliDesk vector pipeline, what character window and sliding stride size are used when splitting documents?",
-    "expected_answer": "Extracted pages are split with CHUNK_SIZE 1000 and CHUNK_OVERLAP 200."
+    "expected_answer": "Extracted pages are split with CHUNK_SIZE 1000 and CHUNK_OVERLAP 200.",
+    "required_facts": [
+      "1000",
+      "200"
+    ]
   },
   {
     "id": "qa-38",
@@ -301,7 +455,10 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "How many nearest-neighbor passages does IntelliDesk pull from ChromaDB for a single query?",
-    "expected_answer": "Vector search retrieves the top 5 matching chunks controlled by RETRIEVAL_TOP_K."
+    "expected_answer": "Vector search retrieves the top 5 matching chunks controlled by RETRIEVAL_TOP_K.",
+    "required_facts": [
+      "5"
+    ]
   },
   {
     "id": "qa-39",
@@ -309,7 +466,10 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "Why are passages returned from vector search enclosed in XML-style boundary markers before reaching the model?",
-    "expected_answer": "Retrieved chunks are wrapped in <retrieved_document> delimiters to prevent indirect prompt injection."
+    "expected_answer": "Retrieved chunks are wrapped in <retrieved_document> delimiters to prevent indirect prompt injection.",
+    "required_facts": [
+      "indirect prompt injection"
+    ]
   },
   {
     "id": "qa-40",
@@ -317,7 +477,10 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "Does IntelliDesk parse an entire document into one string or preserve page boundaries prior to segmentation?",
-    "expected_answer": "Uploaded PDFs are extracted page by page before splitting into chunks."
+    "expected_answer": "Uploaded PDFs are extracted page by page before splitting into chunks.",
+    "required_facts": [
+      "page by page"
+    ]
   },
   {
     "id": "qa-41",
@@ -325,7 +488,11 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "Which on-device model runtime address and default model checkpoint power IntelliDesk's current inference?",
-    "expected_answer": "IntelliDesk targets Ollama at http://localhost:11434 using model qwen3:8b."
+    "expected_answer": "IntelliDesk targets Ollama at http://localhost:11434 using model qwen3:8b.",
+    "required_facts": [
+      "http://localhost:11434",
+      "qwen3:8b"
+    ]
   },
   {
     "id": "qa-42",
@@ -333,7 +500,10 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "How long will a blocking IntelliDesk chat request wait on the local model server before timing out?",
-    "expected_answer": "Synchronous chat requests apply a 120 second HTTP timeout via httpx.AsyncClient."
+    "expected_answer": "Synchronous chat requests apply a 120 second HTTP timeout via httpx.AsyncClient.",
+    "required_facts": [
+      "120"
+    ]
   },
   {
     "id": "qa-43",
@@ -341,7 +511,10 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "Which MIME type is emitted by IntelliDesk when delivering tokens incrementally over HTTP?",
-    "expected_answer": "The streaming endpoint returns text/plain responses compatible with incremental token streaming."
+    "expected_answer": "The streaming endpoint returns text/plain responses compatible with incremental token streaming.",
+    "required_facts": [
+      "text/plain"
+    ]
   },
   {
     "id": "qa-44",
@@ -349,7 +522,10 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "Which async HTTP client library issues blocking inference calls to the local model server?",
-    "expected_answer": "Synchronous chat requests use httpx.AsyncClient."
+    "expected_answer": "Synchronous chat requests use httpx.AsyncClient.",
+    "required_facts": [
+      "httpx.AsyncClient"
+    ]
   },
   {
     "id": "qa-45",
@@ -357,7 +533,11 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "What maximum file sizes apply to portable documents versus tabular workbooks under the active security policy?",
-    "expected_answer": "PDF uploads are capped at MAX_PDF_SIZE_MB 20 MB while spreadsheets allow 50 MB."
+    "expected_answer": "PDF uploads are capped at MAX_PDF_SIZE_MB 20 MB while spreadsheets allow 50 MB.",
+    "required_facts": [
+      "20 MB",
+      "50 MB"
+    ]
   },
   {
     "id": "qa-46",
@@ -365,7 +545,10 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "What ceiling applies to raw source files and prose documents submitted through the active upload policy?",
-    "expected_answer": "Plain text and source code uploads are capped at MAX_TEXT_SIZE_MB 5 MB."
+    "expected_answer": "Plain text and source code uploads are capped at MAX_TEXT_SIZE_MB 5 MB.",
+    "required_facts": [
+      "5 MB"
+    ]
   },
   {
     "id": "qa-47",
@@ -373,7 +556,11 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "How big is each network read buffer while saving an upload, and what is the aggregate disk budget?",
-    "expected_answer": "Incoming uploads stream in 64 KB chunks and enforce a 500 MB total directory quota."
+    "expected_answer": "Incoming uploads stream in 64 KB chunks and enforce a 500 MB total directory quota.",
+    "required_facts": [
+      "64 KB",
+      "500 MB"
+    ]
   },
   {
     "id": "qa-48",
@@ -381,7 +568,11 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "Which leading file signatures must binary documents and Excel archives carry to pass content inspection?",
-    "expected_answer": "PDF uploads must begin with the %PDF- magic header and XLSX files must begin with PK zip headers."
+    "expected_answer": "PDF uploads must begin with the %PDF- magic header and XLSX files must begin with PK zip headers.",
+    "required_facts": [
+      "%PDF-",
+      "PK"
+    ]
   },
   {
     "id": "qa-49",
@@ -389,7 +580,10 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "What decoding requirement must plain text submissions satisfy before storage?",
-    "expected_answer": "Text files must decode cleanly as UTF-8."
+    "expected_answer": "Text files must decode cleanly as UTF-8.",
+    "required_facts": [
+      "UTF-8"
+    ]
   },
   {
     "id": "qa-50",
@@ -397,7 +591,11 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "How does the current security policy neutralize path traversal attacks and avoid predictable storage filenames?",
-    "expected_answer": "Filenames strip directory traversal paths and are stored on disk under random UUID hex names."
+    "expected_answer": "Filenames strip directory traversal paths and are stored on disk under random UUID hex names.",
+    "required_facts": [
+      "traversal",
+      "UUID"
+    ]
   },
   {
     "id": "qa-51",
@@ -405,7 +603,12 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "Which speaker types can a client legally include in conversation history, and how are schema violations enforced?",
-    "expected_answer": "Client conversation history only permits user and assistant roles via Pydantic Literal validation."
+    "expected_answer": "Client conversation history only permits user and assistant roles via Pydantic Literal validation.",
+    "required_facts": [
+      "user",
+      "assistant",
+      "Pydantic"
+    ]
   },
   {
     "id": "qa-52",
@@ -413,7 +616,10 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "What HTTP status code does the API return when a caller tries to spoof a privileged prompt role or send unknown JSON properties?",
-    "expected_answer": "Any client-supplied system role or unexpected extra JSON field is rejected with HTTP 422."
+    "expected_answer": "Any client-supplied system role or unexpected extra JSON field is rejected with HTTP 422.",
+    "required_facts": [
+      "422"
+    ]
   },
   {
     "id": "qa-53",
@@ -421,7 +627,13 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "How are spoofed closing delimiters inside untrusted retrieved text neutralized before prompt assembly?",
-    "expected_answer": "Closing <retrieved_document> tags inside untrusted documents are HTML-escaped prior to prompting."
+    "expected_answer": "Closing <retrieved_document> tags inside untrusted documents are HTML-escaped prior to prompting.",
+    "required_facts": [
+      [
+        "HTML-escaped",
+        "HTML-escaping"
+      ]
+    ]
   },
   {
     "id": "qa-54",
@@ -429,7 +641,10 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "Within what response window must operators replace a potentially compromised IntelliDesk secret key?",
-    "expected_answer": "Suspected INTELLIDESK_API_KEY leaks require credential rotation within 15 minutes."
+    "expected_answer": "Suspected INTELLIDESK_API_KEY leaks require credential rotation within 15 minutes.",
+    "required_facts": [
+      "15 minutes"
+    ]
   },
   {
     "id": "qa-55",
@@ -437,7 +652,10 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "How long must immutable append-only compliance records be kept under the active security policy?",
-    "expected_answer": "Security audit logs must be retained for 90 days in immutable append-only storage."
+    "expected_answer": "Security audit logs must be retained for 90 days in immutable append-only storage.",
+    "required_facts": [
+      "90 days"
+    ]
   },
   {
     "id": "qa-56",
@@ -445,7 +663,10 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "What happens when the service binds to a non-loopback address without any configured secret key?",
-    "expected_answer": "Non-loopback deployments without an API key fail closed with HTTP 401."
+    "expected_answer": "Non-loopback deployments without an API key fail closed with HTTP 401.",
+    "required_facts": [
+      "401"
+    ]
   },
   {
     "id": "qa-57",
@@ -453,7 +674,11 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "How does the upload validator verify that an Office workbook or PDF isn't a mislabeled executable?",
-    "expected_answer": "It inspects magic headers: %PDF- for PDFs and PK zip headers for XLSX files."
+    "expected_answer": "It inspects magic headers: %PDF- for PDFs and PK zip headers for XLSX files.",
+    "required_facts": [
+      "%PDF-",
+      "PK"
+    ]
   },
   {
     "id": "qa-58",
@@ -461,7 +686,11 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "What recurring yearly revenue and paying organization total did IntelliDesk achieve during the third quarter?",
-    "expected_answer": "Total annual recurring revenue in Q3 reached 4.82 million USD across 142 enterprise accounts."
+    "expected_answer": "Total annual recurring revenue in Q3 reached 4.82 million USD across 142 enterprise accounts.",
+    "required_facts": [
+      "4.82 million",
+      "142"
+    ]
   },
   {
     "id": "qa-59",
@@ -469,7 +698,15 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "How strong was customer renewal loyalty, and how fast did Asia-Pacific sales expand in Q3?",
-    "expected_answer": "Gross customer retention stood at 96.4 percent with APAC bookings expanding 28 percent."
+    "expected_answer": "Gross customer retention stood at 96.4 percent with APAC bookings expanding 28 percent.",
+    "required_facts": [
+      "96.4%",
+      [
+        "APAC",
+        "Asia-Pacific"
+      ],
+      "28%"
+    ]
   },
   {
     "id": "qa-60",
@@ -477,7 +714,11 @@
     "source_page": 1,
     "difficulty": "hard",
     "question": "What drove the double-digit lift in typical deal size during the third quarter?",
-    "expected_answer": "Average contract value rose 14 percent following multi-agent workspace adoption."
+    "expected_answer": "Average contract value rose 14 percent following multi-agent workspace adoption.",
+    "required_facts": [
+      "14%",
+      "multi-agent"
+    ]
   },
   {
     "id": "qa-61",
@@ -485,7 +726,11 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "In Q3 service telemetry, what were the typical midpoint and high-percentile response times across endpoints?",
-    "expected_answer": "Median p50 API latency measured 42 milliseconds and tail p95 API latency remained at 185 milliseconds."
+    "expected_answer": "Median p50 API latency measured 42 milliseconds and tail p95 API latency remained at 185 milliseconds.",
+    "required_facts": [
+      "42 ms",
+      "185 ms"
+    ]
   },
   {
     "id": "qa-62",
@@ -493,7 +738,11 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "How reliable was the hosted service in Q3, and how heavily loaded were the graphics processors?",
-    "expected_answer": "Platform uptime achieved 99.94 percent while GPU cluster utilization averaged 67 percent."
+    "expected_answer": "Platform uptime achieved 99.94 percent while GPU cluster utilization averaged 67 percent.",
+    "required_facts": [
+      "99.94%",
+      "67%"
+    ]
   },
   {
     "id": "qa-63",
@@ -501,7 +750,11 @@
     "source_page": 2,
     "difficulty": "hard",
     "question": "When did the third-quarter tail latency spike occur in production?",
-    "expected_answer": "Tail p95 API latency remained at 185 milliseconds under peak morning load."
+    "expected_answer": "Tail p95 API latency remained at 185 milliseconds under peak morning load.",
+    "required_facts": [
+      "185 ms",
+      "morning"
+    ]
   },
   {
     "id": "qa-64",
@@ -509,7 +762,11 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "How many customer inquiries did IntelliDesk's help desk process in Q3, and how fast was the typical fix?",
-    "expected_answer": "Support handled 1240 total tickets during Q3 with a median resolution time of 19 minutes."
+    "expected_answer": "Support handled 1240 total tickets during Q3 with a median resolution time of 19 minutes.",
+    "required_facts": [
+      "1240",
+      "19 minutes"
+    ]
   },
   {
     "id": "qa-65",
@@ -517,7 +774,11 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "Which specialist handled the largest share of Q3 support volume, and which handled the smallest?",
-    "expected_answer": "PDF QA handled the largest share at 38 percent and debate handled the smallest at 13 percent (with code review 27 percent and data analysis 22 percent)."
+    "expected_answer": "PDF QA handled the largest share at 38 percent and debate handled the smallest at 13 percent (with code review 27 percent and data analysis 22 percent).",
+    "required_facts": [
+      "38%",
+      "13%"
+    ]
   },
   {
     "id": "qa-66",
@@ -525,7 +786,10 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "What effect did automatic source-grounded references have on duplicate help-desk inquiries in Q3?",
-    "expected_answer": "Automated RAG citations reduced repeat documentation questions by 31 percent."
+    "expected_answer": "Automated RAG citations reduced repeat documentation questions by 31 percent.",
+    "required_facts": [
+      "31%"
+    ]
   },
   {
     "id": "qa-67",
@@ -533,7 +797,11 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "Which relational vector extension and incremental document refresh mechanism top the Q4 engineering plan?",
-    "expected_answer": "Q4 priorities include PGVector storage evaluation and incremental batch PDF re-indexing."
+    "expected_answer": "Q4 priorities include PGVector storage evaluation and incremental batch PDF re-indexing.",
+    "required_facts": [
+      "PGVector",
+      "re-indexing"
+    ]
   },
   {
     "id": "qa-68",
@@ -541,7 +809,11 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "What multi-tenant governance and resource throttling capabilities are slated to launch in Q4?",
-    "expected_answer": "Role-based access control per workspace will ship alongside per-tenant usage quotas."
+    "expected_answer": "Role-based access control per workspace will ship alongside per-tenant usage quotas.",
+    "required_facts": [
+      "role-based access control",
+      "usage quotas"
+    ]
   },
   {
     "id": "qa-69",
@@ -549,7 +821,10 @@
     "source_page": 4,
     "difficulty": "hard",
     "question": "How fast does IntelliDesk engineering aim to make worst-case tail responsiveness before the year closes?",
-    "expected_answer": "Engineering targets reducing tail p95 API latency below 150 milliseconds by year end."
+    "expected_answer": "Engineering targets reducing tail p95 API latency below 150 milliseconds by year end.",
+    "required_facts": [
+      "150 ms"
+    ]
   },
   {
     "id": "qa-70",
@@ -557,6 +832,100 @@
     "source_page": 3,
     "difficulty": "hard",
     "question": "What share of third-quarter support requests went to code auditing versus numerical analytics?",
-    "expected_answer": "Code review accounted for 27 percent and data analysis accounted for 22 percent of Q3 tickets."
+    "expected_answer": "Code review accounted for 27 percent and data analysis accounted for 22 percent of Q3 tickets.",
+    "required_facts": [
+      "27%",
+      "22%"
+    ]
+  },
+  {
+    "id": "qa-71",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "What rate-limit threshold in requests per minute does IntelliDesk enforce on the /chat and /stream endpoints?",
+    "expected_answer": "Unanswerable: the provided documents do not specify any requests-per-minute rate limit for /chat or /stream.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-72",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "Which OCR engine does IntelliDesk use when ingesting scanned image-only PDF files?",
+    "expected_answer": "Unanswerable: the provided documents do not mention an OCR engine or scanned image-only PDFs.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-73",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "What exact Q2 ARR and net dollar retention percentage did IntelliDesk report prior to Q3?",
+    "expected_answer": "Unanswerable: Q2 ARR and net dollar retention are not reported in the provided documents.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-74",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "Which TLS cipher suite and minimum TLS protocol version are mandated for external IntelliDesk deployments?",
+    "expected_answer": "Unanswerable: no TLS cipher suite or minimum TLS protocol version is specified in the provided documents.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-75",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "How many GitHub repositories and Slack channels were connected to IntelliDesk during Q3?",
+    "expected_answer": "Unanswerable: GitHub repository and Slack channel integration counts are not present in the provided documents.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-76",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "What PostgreSQL backup snapshot frequency and RPO target apply to IntelliDesk metadata storage?",
+    "expected_answer": "Unanswerable: database backup snapshot frequency and RPO targets are not mentioned in the provided documents.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-77",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "Which exact GPU hardware model and VRAM capacity power the IntelliDesk inference cluster referenced in Q3 analytics?",
+    "expected_answer": "Unanswerable: the specific GPU hardware model and VRAM capacity are not stated in the provided documents.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-78",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "How many days of free trial access do new enterprise accounts receive before annual billing begins?",
+    "expected_answer": "Unanswerable: free trial duration and billing start terms are not covered in the provided documents.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-79",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "Which specific SSO identity provider protocol, SAML 2.0 or OIDC, is selected for Q4 workspace RBAC?",
+    "expected_answer": "Unanswerable: no SSO protocol such as SAML 2.0 or OIDC is specified in the provided documents.",
+    "required_facts": []
+  },
+  {
+    "id": "qa-80",
+    "pdf": null,
+    "source_page": null,
+    "difficulty": "unanswerable",
+    "question": "What default ChromaDB vector dimension size and distance metric (cosine or L2) does IntelliDesk configure?",
+    "expected_answer": "Unanswerable: ChromaDB vector dimension size and distance metric are not mentioned in the provided documents.",
+    "required_facts": []
   }
 ]

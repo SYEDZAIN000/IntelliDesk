@@ -19,12 +19,13 @@ from backend.agents.router import (
     load_router_train_examples,
 )
 from backend.rag.retriever import get_embedding_function
+from eval import generate_human_labels_template as labels_gen
 from eval import metrics
 from eval import run as eval_run
 from eval.fixtures.generate_pdfs import DISTRACTOR_PDFS, SAMPLE_DOCUMENTS, generate_all_pdfs
 
 
-def test_golden_dataset_has_70_easy_and_hard_questions_and_5_pdfs(tmp_path: Path) -> None:
+def test_golden_dataset_has_80_questions_required_facts_and_10_unanswerable(tmp_path: Path) -> None:
     pdf_paths = {p.name: p for p in generate_all_pdfs(tmp_path / "pdfs")}
     assert set(pdf_paths) == set(SAMPLE_DOCUMENTS)
     assert len(pdf_paths) == 5
@@ -32,25 +33,40 @@ def test_golden_dataset_has_70_easy_and_hard_questions_and_5_pdfs(tmp_path: Path
     page_counts = {name: len(PdfReader(str(path)).pages) for name, path in pdf_paths.items()}
     items = json.loads(eval_run.GOLDEN_QA_PATH.read_text(encoding="utf-8"))
 
-    assert len(items) == 70
+    assert len(items) == 80
     ids = [item["id"] for item in items]
-    assert len(set(ids)) == 70
+    assert len(set(ids)) == 80
 
-    difficulty_counts = {"easy": 0, "hard": 0}
+    difficulty_counts = {"easy": 0, "hard": 0, "unanswerable": 0}
     per_pdf: dict[str, int] = {}
     for item in items:
-        pdf_name = item["pdf"]
         difficulty = item["difficulty"]
-        assert pdf_name in pdf_paths
-        assert pdf_name not in DISTRACTOR_PDFS
         assert difficulty in difficulty_counts
-        assert 1 <= item["source_page"] <= page_counts[pdf_name]
         assert item["question"].strip()
         assert item["expected_answer"].strip()
         difficulty_counts[difficulty] += 1
-        per_pdf[pdf_name] = per_pdf.get(pdf_name, 0) + 1
 
-    assert difficulty_counts == {"easy": 30, "hard": 40}
+        required_facts = item.get("required_facts")
+        assert isinstance(required_facts, list)
+        if difficulty == "unanswerable":
+            assert item["pdf"] is None
+            assert item["source_page"] is None
+            assert required_facts == []
+        else:
+            pdf_name = item["pdf"]
+            assert pdf_name in pdf_paths
+            assert pdf_name not in DISTRACTOR_PDFS
+            assert 1 <= item["source_page"] <= page_counts[pdf_name]
+            assert 1 <= len(required_facts) <= 3
+            for fact in required_facts:
+                if isinstance(fact, str):
+                    assert fact.strip()
+                else:
+                    assert isinstance(fact, list) and len(fact) >= 2
+                    assert all(isinstance(alias, str) and alias.strip() for alias in fact)
+            per_pdf[pdf_name] = per_pdf.get(pdf_name, 0) + 1
+
+    assert difficulty_counts == {"easy": 30, "hard": 40, "unanswerable": 10}
     assert set(per_pdf) == set(SAMPLE_DOCUMENTS) - set(DISTRACTOR_PDFS)
 
 
@@ -518,10 +534,10 @@ def test_eval_run_with_mocked_ollama_runs_both_embedders_and_four_routers(
                 assert json.get("think") is False
                 inner = user_msg.split("<user_query>\n", 1)[1].rsplit("\n</user_query>", 1)[0]
                 return MockResponse({"message": {"content": route_lookup.get(inner, "pdf_qa")}})
-            if "faithfulness judge" in system_msg:
+            if "evaluation judge" in system_msg:
                 assert json.get("think") is False
                 return MockResponse(
-                    {"message": {"content": '{"score": 1.0, "reason": "Supported."}'}}
+                    {"message": {"content": '{"verdict": "correct", "reason": "Matches."}'}}
                 )
             return MockResponse({"message": {"content": "127.0.0.1 8000 1000 200 5 11434 20 50 5"}})
 
@@ -543,9 +559,14 @@ def test_eval_run_with_mocked_ollama_runs_both_embedders_and_four_routers(
     assert report["rag"]["faithfulness"]["judge_model"] == "qwen3:1.7b"
     assert report["rag"]["faithfulness"]["answer_model"] == "qwen3:1.7b"
     assert report["rag"]["faithfulness"]["sample_size"] == 20
+    assert report["rag"]["faithfulness"]["headline_accuracy"] == 1.0
+    assert report["rag"]["faithfulness"]["non_refusal_accuracy"] == 1.0
     assert report["rag"]["faithfulness"]["mean_score"] == 1.0
     assert report["rag"]["faithfulness"]["mean_fact_match"] is not None
+    assert report["rag"]["faithfulness"]["legacy_fact_recall"] is not None
     assert report["rag"]["faithfulness"]["fact_pass_rate"] is not None
+    assert report["rag"]["unanswerable"]["total_unanswerable"] == 10
+    assert report["rag"]["unanswerable"]["completed_samples"] == 10
 
     assert set(report["routers"]) == set(VALID_STRATEGIES)
     for strat in VALID_STRATEGIES:
@@ -560,7 +581,9 @@ def test_eval_run_with_mocked_ollama_runs_both_embedders_and_four_routers(
 
     md_text = md_path.read_text(encoding="utf-8")
     assert "## Router Comparison (Held-Out 40 Queries)" in md_text
-    assert "Expected-Fact Recall" in md_text
+    assert "## Unanswerable Question Abstention Summary (Separate from Answerable)" in md_text
+    assert "Curated Fact Recall" in md_text
+    assert "Legacy Fact Recall" in md_text
     assert "includes model load/unload; not representative of a warm service" in md_text
     assert "median " in md_text
     for strat in VALID_STRATEGIES:
@@ -608,9 +631,9 @@ def test_eval_run_skips_ollama_embedder_when_model_not_pulled(
             if "intent classifier" in system_msg:
                 inner = user_msg.split("<user_query>\n", 1)[1].rsplit("\n</user_query>", 1)[0]
                 return MockResponse({"message": {"content": route_lookup.get(inner, "pdf_qa")}})
-            if "faithfulness judge" in system_msg:
+            if "evaluation judge" in system_msg:
                 return MockResponse(
-                    {"message": {"content": '{"score": 1.0, "reason": "Supported."}'}}
+                    {"message": {"content": '{"verdict": "correct", "reason": "Matches."}'}}
                 )
             return MockResponse({"message": {"content": "Grounded answer."}})
 
@@ -632,7 +655,8 @@ def test_sample_balanced_questions_and_judge_env_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     items = json.loads(eval_run.GOLDEN_QA_PATH.read_text(encoding="utf-8"))
-    sampled = metrics.sample_balanced_questions(items, 20)
+    answerable = [item for item in items if item["difficulty"] != "unanswerable"]
+    sampled = metrics.sample_balanced_questions(answerable, 20)
     assert len(sampled) == 20
     assert sum(1 for item in sampled if item["difficulty"] == "easy") == 10
     assert sum(1 for item in sampled if item["difficulty"] == "hard") == 10
@@ -675,11 +699,11 @@ def test_sample_balanced_questions_and_judge_env_override(
             system_msg = messages[0]["content"]
             if "intent classifier" in system_msg:
                 return MockResponse({"message": {"content": "pdf_qa"}})
-            if "faithfulness judge" in system_msg:
+            if "evaluation judge" in system_msg:
                 seen_judge_models.append(str(json["model"]))
                 seen_judge_thinks.append(json.get("think"))
                 return MockResponse(
-                    {"message": {"content": '{"score": 0.9, "reason": "Mostly supported."}'}}
+                    {"message": {"content": '{"verdict": "correct", "reason": "Verified."}'}}
                 )
             return MockResponse({"message": {"content": "Answer."}})
 
@@ -834,9 +858,9 @@ def test_eval_run_error_analysis_and_anthropic_comparison(
             system_msg = messages[0]["content"]
             if "intent classifier" in system_msg:
                 return MockResponse({"message": {"content": "pdf_qa"}})
-            if "faithfulness judge" in system_msg:
+            if "evaluation judge" in system_msg:
                 return MockResponse(
-                    {"message": {"content": '{"score": 0.5, "reason": "Partial."}'}}
+                    {"message": {"content": '{"verdict": "incorrect", "reason": "Missing."}'}}
                 )
             return MockResponse(
                 {"message": {"content": "127.0.0.1 8000 X-API-Key Bearer require_api_key"}}
@@ -861,14 +885,16 @@ def test_eval_run_error_analysis_and_anthropic_comparison(
         skip_report["rag"]["answer_comparisons"]["anthropic"]["status"]
         == "skipped_no_anthropic_api_key"
     )
-    assert "N/A (skipped_no_anthropic_api_key)" in skip_md.read_text(encoding="utf-8")
+    skip_md_text = skip_md.read_text(encoding="utf-8")
+    assert "N/A (skipped_no_anthropic_api_key)" in skip_md_text
+    assert "## Reference Judge Agreement vs Human Labels" in skip_md_text
     ea_path = Path(skip_report["error_analysis_path"])
     assert ea_path.exists()
     ea_text = ea_path.read_text(encoding="utf-8")
     assert "## Failure Group Counts" in ea_text
-    assert "## (a) Retrieval Missed" in ea_text
-    assert "## (b) Retrieval Hit but Facts Missing" in ea_text
-    assert "## (c) Facts Present but Judge Disagreed" in ea_text
+    assert "## (i) Answer Not in Context (Retrieval/Chunking)" in ea_text
+    assert "## (ii) Answer in Context but Failed (Generation / Refusal)" in ea_text
+    assert "## Passed" in ea_text
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     anth_report, _, anth_md = asyncio.run(
@@ -886,6 +912,366 @@ def test_eval_run_error_analysis_and_anthropic_comparison(
     assert anth_comp["answer_model"] == config.ANTHROPIC_ROUTER_MODEL
     assert anth_comp["judge_model"] == "qwen3:1.7b"
     assert anth_comp["mean_fact_match"] is not None
+    assert anth_comp["legacy_fact_recall"] is not None
     anth_md_text = anth_md.read_text(encoding="utf-8")
     assert f"`{config.ANTHROPIC_ROUTER_MODEL}` (`anthropic`)" in anth_md_text
     assert "| `qwen3:1.7b` (`ollama`) | `qwen3:1.7b` |" in anth_md_text
+
+
+def test_check_facts_in_context_uses_exact_formatted_context_and_catches_truncation() -> None:
+    chunks = [
+        {
+            "text": "WidgetCache TTL defaults to 45 seconds across primary nodes.",
+            "metadata": {"source": "widget_guide.pdf", "page": 1},
+        },
+        {
+            "text": "Fallback egress proxy listens on port 9443 with mutual TLS.",
+            "metadata": {"source": "widget_guide.pdf", "page": 2},
+        },
+    ]
+    full_context = metrics.build_answer_context(chunks)
+    full_check = metrics.check_facts_in_context(full_context, ["45 seconds", "9443"])
+    assert full_check["all_facts_in_context"] is True
+    assert full_check["facts_missing_from_context"] == []
+
+    # Truncate exact formatted context before the second chunk's port fact.
+    cutoff = full_context.index("port 9443")
+    truncated_context = metrics.build_answer_context(chunks, max_context_chars=cutoff)
+    trunc_check = metrics.check_facts_in_context(truncated_context, ["45 seconds", "9443"])
+    assert trunc_check["all_facts_in_context"] is False
+    assert trunc_check["facts_in_context"] == ["45 seconds"]
+    assert trunc_check["facts_missing_from_context"] == ["9443"]
+
+
+def test_detect_refusal_and_curated_fact_match_vs_legacy_on_synthetic_data() -> None:
+    assert metrics.detect_refusal(
+        "The retrieved documents do not provide details about retry backoff."
+    )["is_refusal"] is True
+    assert metrics.detect_refusal(
+        "There is no information about hardware accelerators in the excerpts."
+    )["is_refusal"] is True
+    assert metrics.detect_refusal(
+        "WidgetCache retains entries for 30 days in European-West."
+    )["is_refusal"] is False
+
+    curated_res = metrics.compute_curated_fact_match(
+        "Snapshots stay in European-West for 30 days before archival.",
+        [["EU-West", "European-West"], "30 days"],
+    )
+    assert curated_res["fact_match_score"] == 1.0
+    assert curated_res["all_facts_present"] is True
+
+    legacy_res = metrics.compute_deterministic_fact_match(
+        "Snapshots stay in European-West for 30 days before archival.",
+        "EU-West keeps snapshot archives for 30 days continuously.",
+    )
+    assert legacy_res["fact_match_score"] < 1.0
+    assert "EU-West" in legacy_res["missing_facts"]
+
+
+def test_judge_reference_based_and_human_agreement_synthetic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen_prompts: list[str] = []
+
+    class MockResponse:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return self._payload
+
+    verdicts_queue = [
+        '{"verdict": "correct", "reason": "Matches reference TTL."}',
+        '{"verdict": "incorrect", "reason": "Wrong port number."}',
+        '{"verdict": "refusal", "reason": "Model declined to answer."}',
+    ]
+
+    class MockAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockAsyncClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            assert json.get("think") is False
+            messages = json["messages"]
+            assert isinstance(messages, list)
+            if not messages:
+                return MockResponse({"message": {"content": ""}})
+            seen_prompts.append(str(messages[-1]["content"]))
+            return MockResponse({"message": {"content": verdicts_queue.pop(0)}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    v_ok = asyncio.run(
+        metrics.judge_reference_based(
+            "What is WidgetCache TTL?",
+            "WidgetCache TTL is 45 seconds.",
+            "The cache expires after 45 seconds.",
+            judge_model="qwen3:1.7b",
+            ollama_url="http://127.0.0.1:11434",
+        )
+    )
+    assert v_ok == {"verdict": "correct", "score": 1.0, "reason": "Matches reference TTL."}
+    assert "Expected Answer:" in seen_prompts[0]
+    assert "Retrieved Context:" not in seen_prompts[0]
+
+    v_bad = asyncio.run(
+        metrics.judge_reference_based(
+            "Which proxy port is used?",
+            "Proxy listens on port 9443.",
+            "Proxy listens on port 8080.",
+            judge_model="qwen3:1.7b",
+            ollama_url="http://127.0.0.1:11434",
+        )
+    )
+    assert v_bad["verdict"] == "incorrect"
+    assert v_bad["score"] == 0.0
+
+    v_ref = asyncio.run(
+        metrics.judge_reference_based(
+            "Which cipher suite is used?",
+            "TLS_AES_256_GCM_SHA384 is enforced.",
+            "The retrieved documents do not mention a cipher suite.",
+            judge_model="qwen3:1.7b",
+            ollama_url="http://127.0.0.1:11434",
+        )
+    )
+    assert v_ref["verdict"] == "refusal"
+    assert v_ref["score"] == 0.0
+
+    # Synthetic Cohen's kappa and template generation from synthetic error_analysis markdown.
+    ea_md = (
+        "# Error Analysis\n\n"
+        "### `syn-01` (easy, `widget.pdf` p.1)\n\n"
+        "- **Question:** What is TTL?\n"
+        "- **Expected Answer:** TTL is 45 seconds.\n"
+        "- **Generated Answer:** TTL is 45 seconds.\n"
+        "- **Reference Judge:** verdict=`correct` (score=`1.0`) — Exact.\n\n"
+        "### `syn-02` (hard, `widget.pdf` p.2)\n\n"
+        "- **Question:** Which port?\n"
+        "- **Expected Answer:** Port 9443.\n"
+        "- **Generated Answer:** Not mentioned in context.\n"
+        "- **Reference Judge:** verdict=`refusal` (score=`0.0`) — Declined.\n"
+    )
+    ea_path = tmp_path / "ea.md"
+    ea_path.write_text(ea_md, encoding="utf-8")
+    tpl_path = tmp_path / "human_labels.json"
+    labels_gen.generate_human_labels_template(error_analysis_path=ea_path, output_path=tpl_path)
+    tpl = json.loads(tpl_path.read_text(encoding="utf-8"))
+    assert len(tpl["items"]) == 2
+    assert all(item["human_label"] is None for item in tpl["items"])
+
+    # Fill synthetic human labels and verify agreement computation.
+    tpl["items"][0]["human_label"] = "correct"
+    tpl["items"][1]["human_label"] = "refusal"
+    agr = metrics.compute_judge_agreement(
+        tpl["items"],
+        {"syn-01": "correct", "syn-02": "refusal"},
+    )
+    assert agr["status"] == "completed"
+    assert agr["num_labeled"] == 2
+    assert agr["percent_agreement"] == 1.0
+    assert agr["cohens_kappa"] == 1.0
+    assert metrics.compute_cohens_kappa(
+        ["correct", "incorrect", "refusal", "correct"],
+        ["correct", "refusal", "refusal", "correct"],
+    ) == 0.6
+
+
+def test_error_analysis_splits_truncation_refusal_and_unanswerable_separately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sampled_items = [
+        {
+            "id": "syn-pass",
+            "pdf": "widget.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "question": "What is WidgetCache TTL?",
+            "expected_answer": "WidgetCache TTL is 45 seconds.",
+            "required_facts": ["45 seconds"],
+        },
+        {
+            "id": "syn-refuse",
+            "pdf": "widget.pdf",
+            "source_page": 1,
+            "difficulty": "easy",
+            "question": "What is the retry jitter cap?",
+            "expected_answer": "Retry jitter cap is 12 seconds.",
+            "required_facts": ["12 seconds"],
+        },
+        {
+            "id": "syn-trunc",
+            "pdf": "widget.pdf",
+            "source_page": 2,
+            "difficulty": "hard",
+            "question": "Which port handles mutual TLS?",
+            "expected_answer": "Mutual TLS listens on port 9443.",
+            "required_facts": ["9443"],
+        },
+    ]
+    unanswerable_items = [
+        {
+            "id": "syn-unans",
+            "pdf": None,
+            "source_page": None,
+            "difficulty": "unanswerable",
+            "question": "Which cold-backup tape vendor does WidgetCache require?",
+            "expected_answer": "Unanswerable: not mentioned.",
+            "required_facts": [],
+        }
+    ]
+    rec_lookup = {
+        "syn-pass": {"difficulty": "easy", "retrieval_ms": 1.0},
+        "syn-refuse": {"difficulty": "easy", "retrieval_ms": 1.0},
+        "syn-trunc": {"difficulty": "hard", "retrieval_ms": 1.0},
+    }
+    long_filler = "X" * 400
+    primary_chunks = {
+        "syn-pass": [
+            {
+                "text": "WidgetCache TTL is 45 seconds.",
+                "metadata": {"source": "widget.pdf", "page": 1},
+            }
+        ],
+        "syn-refuse": [
+            {
+                "text": "Retry jitter cap is 12 seconds.",
+                "metadata": {"source": "widget.pdf", "page": 1},
+            }
+        ],
+        "syn-trunc": [
+            {
+                "text": f"{long_filler} Mutual TLS listens on port 9443.",
+                "metadata": {"source": "widget.pdf", "page": 2},
+            }
+        ],
+        "syn-unans": [
+            {
+                "text": "WidgetCache TTL is 45 seconds.",
+                "metadata": {"source": "widget.pdf", "page": 1},
+            }
+        ],
+    }
+
+    class MockResponse:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return self._payload
+
+    class MockAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockAsyncClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def post(self, url: str, json: dict[str, object], **_: object) -> MockResponse:
+            messages = json["messages"]
+            assert isinstance(messages, list)
+            if not messages:
+                return MockResponse({"message": {"content": ""}})
+            system_msg = str(messages[0]["content"])
+            user_msg = str(messages[-1]["content"])
+
+            if "evaluation judge" in system_msg:
+                if "syn-pass" in user_msg or "45 seconds" in user_msg:
+                    return MockResponse(
+                        {"message": {"content": '{"verdict": "correct", "reason": "OK."}'}}
+                    )
+                if "do not provide" in user_msg:
+                    return MockResponse(
+                        {"message": {"content": '{"verdict": "refusal", "reason": "Refused."}'}}
+                    )
+                return MockResponse(
+                    {"message": {"content": '{"verdict": "incorrect", "reason": "Missing."}'}}
+                )
+
+            if "retry jitter cap" in user_msg:
+                return MockResponse(
+                    {"message": {"content": "The excerpts do not provide that information."}}
+                )
+            if "mutual TLS" in user_msg:
+                return MockResponse({"message": {"content": "No port appears in context."}})
+            if "cold-backup tape vendor" in user_msg:
+                return MockResponse(
+                    {"message": {"content": "There is no information on tape vendors."}}
+                )
+            return MockResponse({"message": {"content": "WidgetCache TTL is 45 seconds."}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    faith = asyncio.run(
+        eval_run._run_answer_and_judge_suite(
+            sampled_items=sampled_items,
+            rec_lookup=rec_lookup,
+            primary_chunks=primary_chunks,
+            top_k=5,
+            answer_provider="ollama",
+            answer_model="qwen3:1.7b",
+            judge_model="qwen3:1.7b",
+            ollama_url="http://127.0.0.1:11434",
+            ollama_available=True,
+            primary_embedder="hash",
+            max_context_chars=260,
+        )
+    )
+    unans = asyncio.run(
+        eval_run._run_unanswerable_abstention_suite(
+            unanswerable_items=unanswerable_items,
+            retrieval_ms_by_qid={"syn-unans": 1.0},
+            primary_chunks=primary_chunks,
+            top_k=5,
+            answer_provider="ollama",
+            answer_model="qwen3:1.7b",
+            ollama_url="http://127.0.0.1:11434",
+            ollama_available=True,
+            primary_embedder="hash",
+        )
+    )
+
+    assert faith["completed_samples"] == 3
+    assert faith["headline_correct_count"] == 1
+    assert faith["headline_accuracy"] == round(1 / 3, 4)
+    assert faith["non_refusal_count"] == 2  # syn-pass (correct) + syn-trunc (incorrect)
+    assert faith["non_refusal_accuracy"] == 0.5
+    assert faith["answer_in_context_count"] == 2
+    assert faith["answer_in_context_rate"] == round(2 / 3, 4)
+    assert faith["refusal_count"] == 1
+    assert faith["refusal_when_answer_in_context_count"] == 1
+    assert faith["refusal_when_answer_in_context_rate"] == 0.5
+    assert faith["failure_group_counts"] == {
+        "answer_not_in_context": 1,
+        "answer_in_context_generation_fail": 1,
+        "passed": 1,
+    }
+    assert unans["abstained_count"] == 1
+    assert unans["abstention_accuracy"] == 1.0
+
+    synthetic_report = {
+        "timestamp": "synthetic",
+        "embed_model": "nomic-embed-text",
+        "rag": {"faithfulness": faith, "unanswerable": unans},
+    }
+    ea_md = eval_run.render_error_analysis_markdown(synthetic_report)
+    assert "## (i) Answer Not in Context (Retrieval/Chunking)" in ea_md
+    assert "### `syn-trunc`" in ea_md
+    assert "### `syn-refuse`" in ea_md
+    assert "### `syn-pass`" in ea_md
