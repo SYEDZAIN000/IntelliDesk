@@ -99,9 +99,11 @@ def summarize_latencies(
     clean = [float(v) for v in values_ms if float(v) <= outlier_threshold_ms]
     p50 = percentile(clean, 50)
     p95 = percentile(clean, 95) if len(clean) >= min_n_for_p95 else None
+    mean_val = (sum(clean) / len(clean)) if clean else None
     return {
         "n": len(values_ms),
         "n_used": len(clean),
+        "mean": round(mean_val, 3) if mean_val is not None else None,
         "p50": round(p50, 3) if p50 is not None else None,
         "p95": round(p95, 3) if p95 is not None else None,
         "outliers_ms": outliers,

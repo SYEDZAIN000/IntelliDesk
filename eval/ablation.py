@@ -5,7 +5,7 @@ import asyncio
 import hashlib
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -99,7 +99,40 @@ DEFAULT_VARIANT_ORDER: tuple[str, ...] = (
     "E_top_k_3_rerank",
     "F_larger_model_gpu",
     "G_think_true",
+    "H_ref_prompt_few_shot_think",
+    "I_cascade_c_to_think",
 )
+
+_VARIANT_ALIASES: dict[str, str] = {
+    "A": "A_baseline",
+    "A2": "A2_baseline_repeat",
+    "B": "B_ref_prompt",
+    "C": "C_ref_prompt_few_shot",
+    "D": "D_top_k_3",
+    "E": "E_top_k_3_rerank",
+    "F": "F_larger_model_gpu",
+    "G": "G_think_true",
+    "H": "H_ref_prompt_few_shot_think",
+    "I": "I_cascade_c_to_think",
+}
+
+
+def parse_variant_ids(raw_variants: list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
+    """Parse space- or comma-separated variant letters/IDs while preserving order."""
+    if not raw_variants:
+        return DEFAULT_VARIANT_ORDER
+    resolved: list[str] = []
+    seen: set[str] = set()
+    for token in raw_variants:
+        for part in str(token).split(","):
+            cleaned = part.strip()
+            if not cleaned:
+                continue
+            canonical = _VARIANT_ALIASES.get(cleaned.upper(), cleaned)
+            if canonical not in seen:
+                seen.add(canonical)
+                resolved.append(canonical)
+    return tuple(resolved)
 
 
 @dataclass(frozen=True)
@@ -119,6 +152,7 @@ class VariantSpec:
     think: bool | None = False
     num_gpu: int | None = None
     timeout: float = DEFAULT_PER_QUESTION_TIMEOUT
+    cascade_retry_think: bool = False
 
 
 def build_ablation_variants(
@@ -192,13 +226,39 @@ def build_ablation_variants(
             think=True,
             timeout=120.0,
         ),
+        "H_ref_prompt_few_shot_think": VariantSpec(
+            variant_id="H_ref_prompt_few_shot_think",
+            description="Variant C (ref prompt + 2 few-shot) + think=True",
+            complexity_rank=3,
+            answer_model=base_model,
+            system_prompt=_ABLATION_REF_SYSTEM_PROMPT,
+            few_shot_messages=_ABLATION_FEW_SHOT_MESSAGES,
+            include_untrusted_preamble=False,
+            think=True,
+            timeout=120.0,
+        ),
+        "I_cascade_c_to_think": VariantSpec(
+            variant_id="I_cascade_c_to_think",
+            description=(
+                "Cascade: C (think=False), retry once with think=True (C prompt) on refusal"
+            ),
+            complexity_rank=4,
+            answer_model=base_model,
+            system_prompt=_ABLATION_REF_SYSTEM_PROMPT,
+            few_shot_messages=_ABLATION_FEW_SHOT_MESSAGES,
+            include_untrusted_preamble=False,
+            think=False,
+            timeout=120.0,
+            cascade_retry_think=True,
+        ),
     }
 
     specs: list[VariantSpec] = []
     for vid in variant_ids:
-        if vid not in catalog:
+        canonical = _VARIANT_ALIASES.get(vid.upper(), vid)
+        if canonical not in catalog:
             raise ValueError(f"Unknown variant id: {vid!r}")
-        specs.append(catalog[vid])
+        specs.append(catalog[canonical])
     return specs
 
 
@@ -209,7 +269,7 @@ def _variant_config_sig(
     embed_model: str,
     judge_model: str,
 ) -> str:
-    payload = {
+    payload: dict[str, Any] = {
         "variant_id": spec.variant_id,
         "embedder_key": embedder_key,
         "embed_model": embed_model,
@@ -224,6 +284,9 @@ def _variant_config_sig(
         "think": spec.think,
         "num_gpu": spec.num_gpu,
     }
+    # Preserve identical signatures for A-G caches; only distinguish cascade variants.
+    if spec.cascade_retry_think:
+        payload["cascade_retry_think"] = True
     encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()[:16]
 
@@ -362,6 +425,13 @@ def _build_question_record(
     config_sig: str,
     timed_out: bool = False,
     error: str | None = None,
+    escalated: bool = False,
+    stage1_answer: str | None = None,
+    stage1_is_refusal: bool | None = None,
+    stage1_det_correct: bool | None = None,
+    stage1_non_refusal_incorrect: bool | None = None,
+    stage1_e2e_ms: float | None = None,
+    stage2_retry_ms: float | None = None,
 ) -> dict[str, Any]:
     qid = str(item["id"])
     difficulty = str(item.get("difficulty", "easy"))
@@ -371,6 +441,18 @@ def _build_question_record(
         else detect_refusal(answer)
     )
     is_refusal = bool(refusal_check["is_refusal"])
+
+    cascade_fields: dict[str, Any] = {}
+    if escalated or stage1_is_refusal is not None:
+        cascade_fields = {
+            "escalated": escalated,
+            "stage1_answer": stage1_answer,
+            "stage1_is_refusal": stage1_is_refusal,
+            "stage1_det_correct": stage1_det_correct,
+            "stage1_non_refusal_incorrect": stage1_non_refusal_incorrect,
+            "stage1_e2e_ms": stage1_e2e_ms,
+            "stage2_retry_ms": stage2_retry_ms,
+        }
 
     if difficulty == "unanswerable":
         abstained = (not timed_out) and is_refusal
@@ -389,6 +471,7 @@ def _build_question_record(
             "hallucinated": hallucinated,
             "e2e_ms": round(e2e_ms, 3) if e2e_ms is not None else None,
             "error": error,
+            **cascade_fields,
         }
 
     required_facts = item.get("required_facts") or []
@@ -411,6 +494,7 @@ def _build_question_record(
         "judge": verdict,
         "e2e_ms": round(e2e_ms, 3) if e2e_ms is not None else None,
         "error": error,
+        **cascade_fields,
     }
 
 
@@ -425,8 +509,8 @@ async def _evaluate_single_question(
     config_sig: str,
     per_question_timeout: float,
 ) -> dict[str, Any]:
-    """Run answer generation (+ reference judge if answerable) for one question."""
-    answer, e2e_ms = await _generate_answer_step(
+    """Run answer generation (with optional refusal-triggered cascade) + reference judge."""
+    stage1_answer, stage1_e2e_ms = await _generate_answer_step(
         spec=spec,
         item=item,
         chunks=chunks,
@@ -434,6 +518,44 @@ async def _evaluate_single_question(
         ollama_url=ollama_url,
         per_question_timeout=per_question_timeout,
     )
+
+    escalated = False
+    answer = stage1_answer
+    e2e_ms = stage1_e2e_ms
+    stage1_is_refusal: bool | None = None
+    stage1_det_correct: bool | None = None
+    stage1_non_refusal_incorrect: bool | None = None
+    stage2_retry_ms: float | None = None
+
+    if spec.cascade_retry_think:
+        stage1_is_refusal = bool(detect_refusal(stage1_answer)["is_refusal"])
+        if item.get("difficulty") != "unanswerable":
+            stage1_curated = compute_curated_fact_match(
+                stage1_answer, item.get("required_facts") or []
+            )
+            stage1_det_correct = bool(
+                (not stage1_is_refusal) and stage1_curated["all_facts_present"]
+            )
+            stage1_non_refusal_incorrect = bool(
+                (not stage1_is_refusal) and (not stage1_curated["all_facts_present"])
+            )
+        if stage1_is_refusal:
+            escalated = True
+            retry_spec = replace(spec, think=True)
+            stage2_answer, retry_ms = await _generate_answer_step(
+                spec=retry_spec,
+                item=item,
+                chunks=chunks,
+                retrieval_ms=0.0,
+                ollama_url=ollama_url,
+                per_question_timeout=per_question_timeout,
+            )
+            answer = stage2_answer
+            e2e_ms = stage1_e2e_ms + retry_ms
+            stage2_retry_ms = round(retry_ms, 3)
+        else:
+            stage2_retry_ms = 0.0
+
     verdict, err = await _judge_answer_step(
         item=item,
         answer=answer,
@@ -448,6 +570,13 @@ async def _evaluate_single_question(
         e2e_ms=e2e_ms,
         config_sig=config_sig,
         error=err,
+        escalated=escalated,
+        stage1_answer=stage1_answer if spec.cascade_retry_think else None,
+        stage1_is_refusal=stage1_is_refusal,
+        stage1_det_correct=stage1_det_correct,
+        stage1_non_refusal_incorrect=stage1_non_refusal_incorrect,
+        stage1_e2e_ms=round(stage1_e2e_ms, 3) if spec.cascade_retry_think else None,
+        stage2_retry_ms=stage2_retry_ms,
     )
 
 
@@ -495,6 +624,17 @@ def _summarize_variant_split(
     hall_rate = round(hallucination_count / n_unans, 4) if n_unans else None
     hall_ci = wilson_interval(hallucination_count, n_unans) if n_unans else None
 
+    total_n = n_ans + n_unans
+    esc_hard = sum(1 for r in answerable_records if r.get("escalated"))
+    esc_unans = sum(1 for r in unanswerable_records if r.get("escalated"))
+    esc_total = esc_hard + esc_unans
+    esc_rescues = sum(
+        1 for r in answerable_records if r.get("escalated") and r.get("det_correct")
+    )
+    stage1_non_ref_inc = sum(
+        1 for r in answerable_records if r.get("stage1_non_refusal_incorrect")
+    )
+
     out: dict[str, Any] = {
         "variant_id": spec.variant_id,
         "description": spec.description,
@@ -505,6 +645,7 @@ def _summarize_variant_split(
         "include_untrusted_preamble": spec.include_untrusted_preamble,
         "has_few_shot": bool(spec.few_shot_messages),
         "think": spec.think,
+        "cascade_retry_think": spec.cascade_retry_think,
         "num_gpu": spec.num_gpu,
         "status": status,
         "num_answerable": n_ans,
@@ -525,6 +666,22 @@ def _summarize_variant_split(
         "hallucination_count": hallucination_count if n_unans else None,
         "hallucination_rate": hall_rate,
         "hallucination_ci95": [hall_ci[0], hall_ci[1]] if hall_ci else None,
+        "escalation_count_hard": esc_hard if spec.cascade_retry_think else None,
+        "escalation_rate_hard": (
+            round(esc_hard / n_ans, 4) if (spec.cascade_retry_think and n_ans) else None
+        ),
+        "escalation_count_unans": esc_unans if spec.cascade_retry_think else None,
+        "escalation_rate_unans": (
+            round(esc_unans / n_unans, 4) if (spec.cascade_retry_think and n_unans) else None
+        ),
+        "escalation_count": esc_total if spec.cascade_retry_think else None,
+        "escalation_rate": (
+            round(esc_total / total_n, 4) if (spec.cascade_retry_think and total_n) else None
+        ),
+        "escalation_rescues": esc_rescues if spec.cascade_retry_think else None,
+        "stage1_non_refusal_incorrect_count": (
+            stage1_non_ref_inc if spec.cascade_retry_think else None
+        ),
         "timeout_count": timeout_count,
         "latency_ms": summarize_latencies(latencies),
         "answerable_records": answerable_records,
@@ -562,8 +719,17 @@ async def _run_variant_on_items(
     per_question_timeout: float,
     max_consecutive_timeouts: int = DEFAULT_MAX_CONSECUTIVE_TIMEOUTS,
     max_total_timeouts: int = DEFAULT_MAX_TOTAL_TIMEOUTS,
+    run_f: bool = False,
 ) -> dict[str, Any]:
     """Evaluate one variant on its assigned items with per-question caching and resume."""
+    if spec.variant_id == "F_larger_model_gpu" and not run_f:
+        return _summarize_variant_split(
+            spec=spec,
+            answerable_records=[],
+            unanswerable_records=[],
+            status="skipped_prior_timeout_non_result",
+            error="Prior ablation timed out on partial GPU offload (>120s/question).",
+        )
     if not ollama_available:
         return _summarize_variant_split(
             spec=spec,
@@ -907,6 +1073,85 @@ def select_winning_variant(
     )
 
 
+def select_preregistered_cascade_or_think(
+    dev_reports: dict[str, dict[str, Any]],
+) -> tuple[str, str, dict[str, Any]]:
+    """Apply pre-registered I-vs-G selection rule on 40 hard + 10 unanswerable dev split.
+
+    Choose I_cascade_c_to_think over G_think_true iff:
+      1. I.det_correct_count >= G.det_correct_count - 3 on 40 hard, AND
+      2. I.latency_ms.p50 <= 0.50 * G.latency_ms.p50, AND
+      3. I.hallucination_count <= 0 on 10 unanswerables.
+    Otherwise keep G_think_true.
+    """
+    g_rep = dev_reports.get("G_think_true")
+    i_rep = dev_reports.get("I_cascade_c_to_think")
+    rule_text = (
+        "Choose I over G iff det_correct(I) >= det_correct(G) - 3 on 40 hard AND "
+        "p50(I) <= 0.50 * p50(G) AND hallucination_count(I) <= 0 on 10 unanswerables; "
+        "otherwise keep G."
+    )
+    if (
+        not g_rep
+        or g_rep.get("status") != "completed"
+        or not i_rep
+        or i_rep.get("status") != "completed"
+    ):
+        winner = "G_think_true" if (g_rep and g_rep.get("status") == "completed") else (
+            "I_cascade_c_to_think"
+            if (i_rep and i_rep.get("status") == "completed")
+            else "A_baseline"
+        )
+        return (
+            winner,
+            f"Fallback `{winner}` (G or I did not complete).",
+            {"rule": rule_text, "status": "incomplete_comparison"},
+        )
+
+    g_correct = int(g_rep.get("det_correct_count") or 0)
+    i_correct = int(i_rep.get("det_correct_count") or 0)
+    correct_delta = i_correct - g_correct
+    count_ok = correct_delta >= -3
+
+    g_p50_raw = (g_rep.get("latency_ms") or {}).get("p50")
+    i_p50_raw = (i_rep.get("latency_ms") or {}).get("p50")
+    g_p50 = float(g_p50_raw) if g_p50_raw is not None else 0.0
+    i_p50 = float(i_p50_raw) if i_p50_raw is not None else 0.0
+    p50_ratio = round(i_p50 / g_p50, 4) if g_p50 > 0 else None
+    p50_ok = (g_p50 > 0) and (i_p50 <= 0.5 * g_p50)
+
+    i_hal = int(i_rep.get("hallucination_count") or 0)
+    g_hal = int(g_rep.get("hallucination_count") or 0)
+    hal_ok = i_hal <= 0
+
+    choose_i = count_ok and p50_ok and hal_ok
+    winner = "I_cascade_c_to_think" if choose_i else "G_think_true"
+    details: dict[str, Any] = {
+        "rule": rule_text,
+        "status": "evaluated",
+        "g_det_correct": g_correct,
+        "i_det_correct": i_correct,
+        "det_correct_delta": correct_delta,
+        "count_within_3_passed": count_ok,
+        "g_p50_ms": round(g_p50, 3),
+        "i_p50_ms": round(i_p50, 3),
+        "p50_ratio_vs_g": p50_ratio,
+        "p50_le_half_passed": p50_ok,
+        "g_hallucination_count": g_hal,
+        "i_hallucination_count": i_hal,
+        "hallucination_le_zero_passed": hal_ok,
+        "selected": winner,
+    }
+    ratio_pct = f"{p50_ratio * 100:.1f}%" if p50_ratio is not None else "N/A"
+    reason = (
+        f"Pre-registered rule selected `{winner}`: "
+        f"det_correct I={i_correct} vs G={g_correct} (delta={correct_delta:+d}, ok={count_ok}); "
+        f"p50 I={i_p50:.1f}ms vs G={g_p50:.1f}ms (ratio={ratio_pct}, ok={p50_ok}); "
+        f"hallucinations I={i_hal}/10 (ok={hal_ok})."
+    )
+    return winner, reason, details
+
+
 def _format_ablation_row(rep: dict[str, Any]) -> str:
     vid = f"`{rep['variant_id']}`"
     status = rep["status"]
@@ -939,12 +1184,15 @@ def _format_ablation_row(rep: dict[str, Any]) -> str:
 
 
 def render_ablation_markdown(report: dict[str, Any]) -> str:
-    """Render ablation dev comparison, paired diffs, noise estimate, and easy confirmation."""
+    """Render ablation dev comparison, latency details, cascade metrics, and confirmation."""
     dev_reports: dict[str, dict[str, Any]] = report["dev_variants"]
     paired = report["paired_vs_baseline"]
     noise = report.get("noise_estimate")
     winner_id = report["selected_variant"]
+    rule_info = report.get("preregistered_rule")
+    conf_base = report.get("confirmation_easy_baseline")
     conf_rep = report.get("confirmation_easy")
+    base_combined = report.get("baseline_combined_all")
     combined_rep = report.get("winner_combined_all")
 
     lines = [
@@ -956,21 +1204,101 @@ def render_ablation_markdown(report: dict[str, Any]) -> str:
         "- **Selection Metric:** Deterministic `non-refusal AND all curated required_facts "
         f"present` (requires net gain >= `{report['min_net_gain']}` vs baseline with "
         "`hallucinations <= baseline`)",
+        "- **Prior Timeout Non-Result:** `F_larger_model_gpu` (`skipped_prior_timeout_non_result`)",
         f"- **Selected Variant:** `{winner_id}` — {report['selection_reason']}",
-        "",
-        "> **Metric Note:** `detect_refusal` was extended for this study to also match standalone "
-        '`"not found"` phrasing. Compare variants strictly within this ablation run rather than '
-        "against earlier runs. `golden_qa.json` and `eval/fixtures/` (including `final_test/`) "
-        "were not modified.",
-        "",
-        "## Dev Ablation Comparison (40 Hard + 10 Unanswerable)",
-        "",
-        "| variant | headline accuracy (95% Wilson CI) | refusal rate | abstention accuracy | "
-        "hallucination count | latency |",
-        "|---|---:|---:|---:|---:|---:|",
     ]
+    if rule_info:
+        lines.append(f"- **Pre-Registered Selection Rule (`I` vs `G`):** {rule_info['rule']}")
+        if rule_info.get("status") == "evaluated":
+            ratio_pct = (
+                f"{rule_info['p50_ratio_vs_g'] * 100:.1f}%"
+                if rule_info.get("p50_ratio_vs_g") is not None
+                else "N/A"
+            )
+            lines.extend(
+                [
+                    "- **Pre-Registered Rule Observed Values:** "
+                    f"`I.det_correct={rule_info['i_det_correct']}/40` vs "
+                    f"`G.det_correct={rule_info['g_det_correct']}/40` "
+                    f"(delta `{rule_info['det_correct_delta']:+d}`, "
+                    f"within_3=`{rule_info['count_within_3_passed']}`); "
+                    f"`I.p50={rule_info['i_p50_ms']:.1f}ms` vs "
+                    f"`G.p50={rule_info['g_p50_ms']:.1f}ms` "
+                    f"(ratio `{ratio_pct}`, <=50%=`{rule_info['p50_le_half_passed']}`); "
+                    f"`I.hallucinations={rule_info['i_hallucination_count']}/10` "
+                    f"(<=0=`{rule_info['hallucination_le_zero_passed']}`)",
+                ]
+            )
+
+    lines.extend(
+        [
+            "",
+            "> **Metric Note:** `detect_refusal` was extended for this study to also match "
+            'standalone `"not found"` phrasing. Compare variants strictly within this ablation '
+            "run rather than against earlier runs. `golden_qa.json` and `eval/fixtures/` "
+            "(including `final_test/`) were not modified.",
+            "",
+            "## Dev Ablation Comparison (40 Hard + 10 Unanswerable)",
+            "",
+            "| variant | headline accuracy (95% Wilson CI) | refusal rate | abstention accuracy | "
+            "hallucination count | latency |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+    )
     for rep in dev_reports.values():
         lines.append(_format_ablation_row(rep))
+
+    latency_targets = (
+        "C_ref_prompt_few_shot",
+        "G_think_true",
+        "H_ref_prompt_few_shot_think",
+        "I_cascade_c_to_think",
+    )
+    present_lat = [vid for vid in latency_targets if vid in dev_reports]
+    if present_lat:
+        lines.extend(
+            [
+                "",
+                "## Report-Only Latency Details (`Mean` and `p95` for `C`, `G`, `H`, `I`)",
+                "",
+                "_Report-only metrics; Mean and p95 are NOT part of the pre-registered rule._",
+                "",
+                "| variant | Mean Latency (ms) | Median `p50` (ms) | Tail `p95` (ms) | `n_used` |",
+                "|---|---:|---:|---:|---:|",
+            ]
+        )
+        for vid in present_lat:
+            rep = dev_reports[vid]
+            lat = rep.get("latency_ms") or {}
+            mean_s = f"{lat['mean']:.1f}" if lat.get("mean") is not None else "N/A"
+            p50_s = f"{lat['p50']:.1f}" if lat.get("p50") is not None else "N/A"
+            p95_s = f"{lat['p95']:.1f}" if lat.get("p95") is not None else "N/A"
+            n_u = lat.get("n_used", 0)
+            lines.append(f"| `{vid}` | {mean_s} | {p50_s} | {p95_s} | {n_u} |")
+
+    i_rep = dev_reports.get("I_cascade_c_to_think")
+    if i_rep and i_rep.get("status") == "completed":
+        total_dev = int(i_rep["num_answerable"]) + int(i_rep["num_unanswerable"])
+        lines.extend(
+            [
+                "",
+                "## Cascade Diagnostics (`I_cascade_c_to_think`)",
+                "",
+                f"- **Total Escalation Rate (`40 hard` + `10 unanswerable`):** "
+                f"`{i_rep['escalation_rate']:.4f}` "
+                f"({i_rep['escalation_count']}/{total_dev})",
+                f"- **Hard Escalation Rate (`40 hard`):** "
+                f"`{i_rep['escalation_rate_hard']:.4f}` "
+                f"({i_rep['escalation_count_hard']}/{i_rep['num_answerable']})",
+                f"- **Unanswerable Escalation Rate (`10 unans`):** "
+                f"`{i_rep['escalation_rate_unans']:.4f}` "
+                f"({i_rep['escalation_count_unans']}/{i_rep['num_unanswerable']})",
+                f"- **Cascade Rescues on Hard (Stage 1 refused -> Stage 2 correct):** "
+                f"`{i_rep['escalation_rescues']}`",
+                f"- **Stage 1 Non-Refusal Incorrect on Hard (cascade cannot fix):** "
+                f"`{i_rep['stage1_non_refusal_incorrect_count']}/{i_rep['num_answerable']}`",
+            ]
+        )
 
     lines.extend(
         [
@@ -1032,37 +1360,42 @@ def render_ablation_markdown(report: dict[str, Any]) -> str:
         lines.append("_Unavailable (baseline runs did not both complete)._")
 
     lines.extend(["", "## Confirmation Result (Held-Out 30 Easy Questions)", ""])
-    if conf_rep is not None:
+    conf_rows = [row for row in (conf_base, conf_rep) if row is not None]
+    if conf_rows:
         lines.extend(
             [
                 "| variant | headline accuracy (95% Wilson CI) | refusal rate | "
                 "abstention accuracy | hallucination count | latency |",
                 "|---|---:|---:|---:|---:|---:|",
-                _format_ablation_row(conf_rep),
             ]
         )
-        if combined_rep is not None:
+        for row in conf_rows:
+            lines.append(_format_ablation_row(row))
+        combined_rows = [row for row in (base_combined, combined_rep) if row is not None]
+        if combined_rows:
             lines.extend(
                 [
                     "",
-                    "### Selected Winner Combined Across 70 Answerable + 10 Unanswerable",
+                    "### Before vs After Combined Across 70 Answerable + 10 Unanswerable",
                     "",
-                ]
-            )
-            lines.extend(
-                [
                     "| variant | headline accuracy (95% Wilson CI) | refusal rate | "
                     "abstention accuracy | hallucination count | latency |",
                     "|---|---:|---:|---:|---:|---:|",
-                    _format_ablation_row(combined_rep),
                 ]
             )
+            for row in combined_rows:
+                lines.append(_format_ablation_row(row))
     else:
         lines.append("_Confirmation skipped (no completed variant)._")
 
     outlier_lines: list[str] = []
     status_lines: list[str] = []
-    for label, rep in [*dev_reports.items(), ("confirmation_easy", conf_rep or {})]:
+    extra_reps: list[tuple[str, dict[str, Any]]] = [*dev_reports.items()]
+    if conf_base:
+        extra_reps.append(("confirmation_easy_baseline", conf_base))
+    if conf_rep:
+        extra_reps.append(("confirmation_easy_winner", conf_rep))
+    for label, rep in extra_reps:
         lat = rep.get("latency_ms") or {}
         if lat.get("outlier_count"):
             vals = ", ".join(f"{v:.1f} ms" for v in lat["outliers_ms"])
@@ -1097,6 +1430,7 @@ async def run_ablation(
     variant_ids: tuple[str, ...] = DEFAULT_VARIANT_ORDER,
     min_net_gain: int = DEFAULT_MIN_NET_GAIN,
     per_question_timeout: float = DEFAULT_PER_QUESTION_TIMEOUT,
+    run_f: bool = False,
     golden_path: Path = GOLDEN_QA_PATH,
     pdf_dir: Path = PDF_DIR,
     results_dir: Path = RESULTS_DIR,
@@ -1104,7 +1438,7 @@ async def run_ablation(
     use_cache: bool = True,
     skip_llm: bool = False,
 ) -> tuple[dict[str, Any], Path, Path]:
-    """Run controlled RAG ablation on 40 hard + 10 unanswerable, then confirm winner on 30 easy."""
+    """Run controlled RAG ablation on 40 hard + 10 unanswerable, then confirm on 30 easy."""
     golden_items: list[dict[str, Any]] = json.loads(golden_path.read_text(encoding="utf-8"))
     easy_items = [x for x in golden_items if x.get("difficulty") == "easy"]
     hard_items = [x for x in golden_items if x.get("difficulty") == "hard"]
@@ -1130,16 +1464,24 @@ async def run_ablation(
         golden_items=golden_items,
         top_k=5,
     )
+    if golden_items and (
+        retrieval_rep.get("status") == "skipped_ollama_error" or not chunks_by_qid
+    ):
+        raise RuntimeError(
+            f"Ablation retrieval failed ({retrieval_rep.get('error') or 'empty chunks'}); "
+            "aborting to avoid caching empty-context answers."
+        )
     if use_ollama_embed:
         await _release_ollama_model(ollama_url, embed_model)
     retrieval_ms_by_qid = retrieval_rep.get("retrieval_ms_by_qid") or {}
 
+    resolved_variant_ids = parse_variant_ids(variant_ids)
     specs = build_ablation_variants(
         base_model=base_model,
         large_model=large_model,
         large_num_gpu=large_num_gpu,
         large_timeout=large_timeout,
-        variant_ids=variant_ids,
+        variant_ids=resolved_variant_ids,
     )
     spec_map = {s.variant_id: s for s in specs}
 
@@ -1160,6 +1502,7 @@ async def run_ablation(
             cache_dir=cache_dir,
             use_cache=use_cache,
             per_question_timeout=per_question_timeout,
+            run_f=run_f,
         )
 
     baseline_id = "A_baseline" if "A_baseline" in dev_reports else specs[0].variant_id
@@ -1172,12 +1515,55 @@ async def run_ablation(
         dev_reports.get("A2_baseline_repeat"),
     )
 
-    winner_id, selection_reason = select_winning_variant(
-        dev_reports,
-        paired_vs_baseline,
-        baseline_id=baseline_id,
-        min_net_gain=min_net_gain,
-    )
+    preregistered_rule: dict[str, Any] | None = None
+    if "G_think_true" in dev_reports and "I_cascade_c_to_think" in dev_reports:
+        winner_id, selection_reason, preregistered_rule = select_preregistered_cascade_or_think(
+            dev_reports
+        )
+    else:
+        winner_id, selection_reason = select_winning_variant(
+            dev_reports,
+            paired_vs_baseline,
+            baseline_id=baseline_id,
+            min_net_gain=min_net_gain,
+        )
+
+    confirmation_easy_baseline: dict[str, Any] | None = None
+    baseline_combined_all: dict[str, Any] | None = None
+    base_spec = spec_map.get("A_baseline")
+    if (
+        base_spec is not None
+        and dev_reports["A_baseline"].get("status") == "completed"
+        and winner_id != "A_baseline"
+    ):
+        confirmation_easy_baseline = await _run_variant_on_items(
+            spec=base_spec,
+            answerable_items=easy_items,
+            unanswerable_items=[],
+            chunks_by_qid=chunks_by_qid,
+            retrieval_ms_by_qid=retrieval_ms_by_qid,
+            embedder_key=embedder_key,
+            embed_model=embed_label,
+            judge_model=judge_model,
+            ollama_url=ollama_url,
+            ollama_available=ollama_available,
+            available_models=available_models,
+            cache_dir=cache_dir,
+            use_cache=use_cache,
+            per_question_timeout=per_question_timeout,
+            run_f=run_f,
+        )
+        if confirmation_easy_baseline.get("status") == "completed":
+            base_dev = dev_reports["A_baseline"]
+            baseline_combined_all = _summarize_variant_split(
+                spec=base_spec,
+                answerable_records=[
+                    *confirmation_easy_baseline["answerable_records"],
+                    *base_dev["answerable_records"],
+                ],
+                unanswerable_records=base_dev["unanswerable_records"],
+                status="completed",
+            )
 
     confirmation_easy: dict[str, Any] | None = None
     winner_combined_all: dict[str, Any] | None = None
@@ -1198,6 +1584,7 @@ async def run_ablation(
             cache_dir=cache_dir,
             use_cache=use_cache,
             per_question_timeout=per_question_timeout,
+            run_f=run_f,
         )
         if confirmation_easy.get("status") == "completed":
             winner_dev = dev_reports[winner_id]
@@ -1220,12 +1607,15 @@ async def run_ablation(
         "embed_model": embed_label,
         "judge_model": judge_model,
         "min_net_gain": min_net_gain,
+        "preregistered_rule": preregistered_rule,
         "dev_variants": dev_reports,
         "paired_vs_baseline": paired_vs_baseline,
         "noise_estimate": noise_estimate,
         "selected_variant": winner_id,
         "selection_reason": selection_reason,
+        "confirmation_easy_baseline": confirmation_easy_baseline,
         "confirmation_easy": confirmation_easy,
+        "baseline_combined_all": baseline_combined_all,
         "winner_combined_all": winner_combined_all,
     }
 
@@ -1238,7 +1628,7 @@ async def run_ablation(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run controlled RAG ablation over variants A-G.")
+    parser = argparse.ArgumentParser(description="Run controlled RAG ablation over variants A-I.")
     parser.add_argument("--ollama-url", default=OLLAMA_BASE_URL, help="Ollama base URL.")
     parser.add_argument("--base-model", default=OLLAMA_MODEL, help="Baseline answer model.")
     parser.add_argument("--judge-model", default=OLLAMA_MODEL, help="Secondary judge model.")
@@ -1260,7 +1650,12 @@ def main() -> None:
         "--variants",
         nargs="+",
         default=list(DEFAULT_VARIANT_ORDER),
-        help="Variant IDs to run in dev comparison.",
+        help="Variant letters/IDs to run (comma- or space-separated, e.g. H,I,A,G,C).",
+    )
+    parser.add_argument(
+        "--run-f",
+        action="store_true",
+        help="Actually execute Variant F instead of marking skipped_prior_timeout_non_result.",
     )
     parser.add_argument("--no-cache", action="store_true", help="Ignore existing cache files.")
     parser.add_argument("--skip-llm", action="store_true", help="Skip Ollama calls cleanly.")
@@ -1275,7 +1670,8 @@ def main() -> None:
             large_model=args.large_model,
             large_num_gpu=args.large_num_gpu,
             large_timeout=args.large_timeout,
-            variant_ids=tuple(args.variants),
+            variant_ids=parse_variant_ids(args.variants),
+            run_f=args.run_f,
             use_cache=not args.no_cache,
             skip_llm=args.skip_llm,
         )
