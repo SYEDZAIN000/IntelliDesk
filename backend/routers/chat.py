@@ -1,6 +1,6 @@
 """Chat endpoint routed through the traced LangGraph multi-agent orchestrator."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -48,6 +48,9 @@ class ChatResponse(BaseModel):
     agent: str | None = None
     trace_id: str | None = None
     sources: list[SourceReference] = Field(default_factory=list)
+    answer_stage: str | None = None
+    escalated: bool = False
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key)])
@@ -72,4 +75,7 @@ async def chat(
         agent=result["agent"],
         trace_id=result["trace_id"],
         sources=[SourceReference(**src) for src in result.get("sources", [])],
+        answer_stage=result.get("answer_stage"),
+        escalated=bool(result.get("escalated", False)),
+        metadata=dict(result.get("metadata") or {}),
     )

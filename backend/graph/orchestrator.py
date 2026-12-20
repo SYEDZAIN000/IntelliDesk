@@ -19,6 +19,9 @@ class AgentState(TypedDict, total=False):
     response: str
     model: str
     sources: list[dict[str, Any]]
+    answer_stage: str | None
+    escalated: bool
+    metadata: dict[str, Any]
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
@@ -126,5 +129,8 @@ async def run_agent_graph(
         "agent": final_state.get("route", DEFAULT_ROUTE),
         "trace_id": tracer.trace_id,
         "sources": final_state.get("sources", []),
+        "answer_stage": final_state.get("answer_stage"),
+        "escalated": bool(final_state.get("escalated", False)),
+        "metadata": dict(final_state.get("metadata") or {}),
         "trace": trace_summary,
     }

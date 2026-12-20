@@ -30,6 +30,7 @@ class LLMProvider(ABC):
     name: str
     fast_model: str
     strong_model: str
+    supports_think: bool = False
 
     def model_for_tier(self, tier: ModelTier) -> str:
         """Select the small/fast model for routing or the strong model for agents."""
@@ -54,6 +55,7 @@ class OllamaProvider(LLMProvider):
     """Local Ollama /api/chat provider."""
 
     name = "ollama"
+    supports_think = True
 
     def __init__(
         self,

@@ -43,6 +43,7 @@ tmp/
 uploads/*
 !uploads/.gitkeep
 eval/results/ablation_cache/
+eval/fixtures/final_test/
 
 # OS files
 .DS_Store

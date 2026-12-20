@@ -87,6 +87,9 @@ class MetricsRegistry:
                 "completion_tokens": 0,
                 "total_tokens": 0,
             }
+            self._stage1_answers = 0
+            self._stage2_escalations = 0
+            self._stage2_timeouts = 0
 
     def record_http_request(
         self,
@@ -121,6 +124,21 @@ class MetricsRegistry:
             self._tokens["completion_tokens"] += max(0, int(completion_tokens))
             self._tokens["total_tokens"] += max(0, int(total_tokens))
 
+    def record_cascade(
+        self,
+        *,
+        answer_stage: str | None = None,
+        escalated: bool = False,
+        stage2_timeout: bool = False,
+    ) -> None:
+        with self._lock:
+            if answer_stage == "stage1":
+                self._stage1_answers += 1
+            if escalated:
+                self._stage2_escalations += 1
+            if stage2_timeout:
+                self._stage2_timeouts += 1
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
@@ -139,6 +157,11 @@ class MetricsRegistry:
                     "node_latency_histograms_ms": {
                         node: hist.snapshot() for node, hist in self._node_histograms.items()
                     },
+                },
+                "cascade": {
+                    "stage1_answers": self._stage1_answers,
+                    "stage2_escalations": self._stage2_escalations,
+                    "stage2_timeouts": self._stage2_timeouts,
                 },
             }
 

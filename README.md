@@ -10,6 +10,7 @@ Copy `.env.example` to `.env` if overriding defaults:
 - `OLLAMA_MODEL=qwen3:1.7b`, `OLLAMA_ROUTER_MODEL=qwen3:1.7b`
 - `EMBEDDING_BACKEND=ollama`, `DEFAULT_OLLAMA_EMBED_MODEL=nomic-embed-text` (`hash` only as explicit fallback)
 - `OLLAMA_KEEP_ALIVE=10m`, `OLLAMA_WARMUP_ON_STARTUP=true`, `MAX_PDF_PAGES=200`
+- `ANSWER_STRATEGY=baseline` (`baseline` or `cascade`; `CASCADE_STAGE2_TIMEOUT=60.0`)
 - `ROUTER_STRATEGY=hybrid` (`baseline`, `few_shot`, `embedding_knn`, `hybrid`)
 
 ## Documents, Scoping, and Citations
@@ -43,6 +44,10 @@ python -m eval.run --error-analysis --answer-provider anthropic
 
 # Offline retrieval-only evaluation (skips Ollama)
 python -m eval.run --skip-llm
+
+# Held-out final_test evaluation (reads gitignored eval/fixtures/final_test/qa_final.json + pdfs/)
+# Ingests into an isolated temporary Chroma collection (owner_id="final_test", nomic-embed-text)
+python -m eval.final_test
 ```
 
 ### Evaluation Metric Revision Notes

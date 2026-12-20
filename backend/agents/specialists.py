@@ -3,9 +3,14 @@
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException
+
 from backend import config
 from backend.agents.base import call_llm
+from backend.llm.provider import get_llm_provider
 from backend.observability.logging import get_logger
+from backend.observability.metrics import metrics_registry
+from backend.rag.cascade import FEW_SHOT_MESSAGES, REF_SYSTEM_PROMPT, detect_refusal
 from backend.rag.retriever import (
     EmbedderMismatchError,
     format_untrusted_context,
@@ -94,12 +99,13 @@ async def run_specialist_agent(
 ) -> dict[str, Any]:
     """Run one of the 4 specialized agents on the strong model tier."""
     system_prompt = _AGENT_SYSTEM_PROMPTS.get(agent_name, _AGENT_SYSTEM_PROMPTS["pdf_qa"])
-    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-    if conversation:
-        messages.extend(conversation)
+    history = list(conversation or [])
 
     sources: list[dict[str, Any]] = []
-    user_content = query
+    answer_stage: str | None = "baseline"
+    escalated = False
+    metadata: dict[str, Any] = {}
+
     if agent_name == "pdf_qa":
         chunks, sources, context_block = _retrieve_chunks_and_sources(
             query,
@@ -116,9 +122,87 @@ async def run_specialist_agent(
                 "completion_tokens": 0,
                 "total_tokens": 0,
                 "sources": [],
+                "answer_stage": "gated",
+                "escalated": False,
+                "metadata": {},
             }
-        user_content = f"{context_block}\n\nQuestion: {query}"
 
+        strategy = config.ANSWER_STRATEGY.strip().lower()
+        if strategy == "cascade":
+            cascade_context = format_untrusted_context(chunks, include_untrusted_preamble=False)
+            cascade_messages: list[dict[str, str]] = [
+                {"role": "system", "content": REF_SYSTEM_PROMPT},
+                *FEW_SHOT_MESSAGES,
+                *history,
+                {"role": "user", "content": f"{cascade_context}\n\nQuestion: {query}"},
+            ]
+            stage1 = await call_llm(
+                cascade_messages,
+                tier="agent",
+                think=False,
+                keep_alive=config.OLLAMA_KEEP_ALIVE,
+            )
+            answer_stage = "stage1"
+            refusal = detect_refusal(stage1["content"])
+            final_llm = stage1
+
+            if refusal["is_refusal"]:
+                provider = get_llm_provider()
+                if not getattr(provider, "supports_think", False):
+                    metadata["stage2_skipped_reason"] = "provider_does_not_support_think"
+                else:
+                    try:
+                        stage2 = await call_llm(
+                            cascade_messages,
+                            tier="agent",
+                            think=True,
+                            keep_alive=config.OLLAMA_KEEP_ALIVE,
+                            timeout=config.CASCADE_STAGE2_TIMEOUT,
+                        )
+                        final_llm = {
+                            "content": stage2["content"],
+                            "model": stage2["model"],
+                            "provider": stage2["provider"],
+                            "prompt_tokens": stage1["prompt_tokens"] + stage2["prompt_tokens"],
+                            "completion_tokens": (
+                                stage1["completion_tokens"] + stage2["completion_tokens"]
+                            ),
+                            "total_tokens": stage1["total_tokens"] + stage2["total_tokens"],
+                        }
+                        answer_stage = "stage2"
+                        escalated = True
+                    except HTTPException as exc:
+                        if exc.status_code == 503 and "timed out" in str(exc.detail).lower():
+                            metadata["stage2_timeout"] = True
+                        else:
+                            raise
+
+            metrics_registry.record_cascade(
+                answer_stage=answer_stage,
+                escalated=escalated,
+                stage2_timeout=bool(metadata.get("stage2_timeout")),
+            )
+            return {
+                "route": agent_name,
+                "response": final_llm["content"],
+                "model": final_llm["model"],
+                "provider": final_llm["provider"],
+                "prompt_tokens": final_llm["prompt_tokens"],
+                "completion_tokens": final_llm["completion_tokens"],
+                "total_tokens": final_llm["total_tokens"],
+                "sources": sources,
+                "answer_stage": answer_stage,
+                "escalated": escalated,
+                "metadata": metadata,
+            }
+
+        user_content = f"{context_block}\n\nQuestion: {query}"
+    else:
+        user_content = query
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    if history:
+        messages.extend(history)
     messages.append({"role": "user", "content": user_content})
     llm_result = await call_llm(
         messages,
@@ -134,4 +218,7 @@ async def run_specialist_agent(
         "completion_tokens": llm_result["completion_tokens"],
         "total_tokens": llm_result["total_tokens"],
         "sources": sources,
+        "answer_stage": answer_stage,
+        "escalated": escalated,
+        "metadata": metadata,
     }

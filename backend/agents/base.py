@@ -11,6 +11,7 @@ async def call_llm(
     tier: ModelTier = "agent",
     model: str | None = None,
     temperature: float | None = None,
+    think: bool | None = None,
     keep_alive: int | str | None = None,
     timeout: float = 120.0,
 ) -> dict[str, Any]:
@@ -21,6 +22,7 @@ async def call_llm(
         messages,
         model=target_model,
         temperature=temperature,
+        think=think,
         keep_alive=keep_alive,
         timeout=timeout,
     )
