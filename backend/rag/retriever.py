@@ -9,11 +9,12 @@ from typing import Any
 import httpx
 from pypdf import PdfReader
 
+from backend import config as _config
 from backend.config import (
-    CHROMA_PERSIST_DIR,
     CHUNK_OVERLAP,
     CHUNK_SIZE,
     DEFAULT_OLLAMA_EMBED_MODEL,
+    EMBED_BATCH_SIZE,
     OLLAMA_BASE_URL,
     OLLAMA_EMBED_MODEL,
     RETRIEVAL_TOP_K,
@@ -22,6 +23,14 @@ from backend.config import (
 _EMBED_DIM = 256
 _WORD_RE = re.compile(r"[a-z0-9_]+")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+class EmbedderMismatchError(RuntimeError):
+    """Raised when a Chroma collection's recorded embedder does not match the active embedder."""
+
+
+class PDFPageLimitError(ValueError):
+    """Raised when an uploaded PDF exceeds the configured MAX_PDF_PAGES limit."""
 
 
 def _hash_embed(text: str, dim: int = _EMBED_DIM) -> list[float]:
@@ -56,7 +65,7 @@ def get_chroma_client(persist_dir: str | None = None):
         raise RuntimeError(
             "ChromaDB is not installed. Install the backend requirements to enable RAG."
         ) from exc
-    return chromadb.PersistentClient(path=persist_dir or CHROMA_PERSIST_DIR)
+    return chromadb.PersistentClient(path=persist_dir or _config.CHROMA_PERSIST_DIR)
 
 
 def get_ephemeral_chroma_client():
@@ -86,6 +95,10 @@ def build_local_embedding_function():
         @staticmethod
         def name() -> str:
             return "intellidesk_local_hash"
+
+        @property
+        def embedder_id(self) -> str:
+            return "hash:intellidesk_local_hash"
 
         def get_config(self) -> dict[str, Any]:
             return {"dim": self._dim}
@@ -128,6 +141,10 @@ def build_ollama_embedding_function(base_url: str, model: str):
         def name() -> str:
             return "intellidesk_ollama_embed"
 
+        @property
+        def embedder_id(self) -> str:
+            return f"ollama:{self._embed_model}"
+
         def get_config(self) -> dict[str, Any]:
             return {"ollama_url": self._ollama_url, "embed_model": self._embed_model}
 
@@ -161,13 +178,96 @@ def get_embedding_function(
     raise ValueError(f"Unsupported embedding backend: {backend!r}")
 
 
+def get_embedder_id(embed_fn: Any) -> str:
+    """Return a canonical embedder identifier string for collection metadata checks."""
+    explicit = getattr(embed_fn, "embedder_id", None)
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    name_fn = getattr(embed_fn, "name", None)
+    if callable(name_fn):
+        return str(name_fn())
+    return type(embed_fn).__name__
+
+
 def default_embedding_function():
-    """Select Ollama embeddings if configured, otherwise an offline hash embedder."""
-    return get_embedding_function(
-        "auto",
-        ollama_url=OLLAMA_BASE_URL,
-        embed_model=OLLAMA_EMBED_MODEL,
+    """Select production embedder (Ollama nomic-embed-text by default; hash if configured)."""
+    backend = _config.EMBEDDING_BACKEND.strip().lower()
+    if backend == "hash":
+        return get_embedding_function("hash")
+    if backend == "ollama":
+        embed_model = (_config.OLLAMA_EMBED_MODEL or _config.DEFAULT_OLLAMA_EMBED_MODEL).strip()
+        return get_embedding_function(
+            "ollama",
+            ollama_url=_config.OLLAMA_BASE_URL,
+            embed_model=embed_model,
+        )
+    raise ValueError(f"Unsupported EMBEDDING_BACKEND: {backend!r}")
+
+
+def get_or_verify_collection(
+    chroma_client: Any,
+    collection_name: str = "intellidesk_docs",
+    embedding_function: Any = None,
+):
+    """Get or create a Chroma collection while enforcing embedder consistency."""
+    embed_fn = embedding_function or default_embedding_function()
+    expected_id = get_embedder_id(embed_fn)
+    try:
+        collection = chroma_client.get_collection(
+            name=collection_name,
+            embedding_function=embed_fn,
+        )
+    except Exception:
+        return chroma_client.create_collection(
+            name=collection_name,
+            embedding_function=embed_fn,
+            metadata={"embedder": expected_id, "hnsw:space": "cosine"},
+        )
+
+    meta = dict(collection.metadata or {})
+    stored_embedder = meta.get("embedder")
+    if stored_embedder is None:
+        if collection.count() > 0:
+            raise EmbedderMismatchError(
+                f"Chroma collection '{collection_name}' contains {collection.count()} chunks "
+                f"with no recorded embedder metadata; refusing to mix with '{expected_id}'."
+            )
+        meta["embedder"] = expected_id
+        collection.modify(metadata=meta)
+    elif stored_embedder != expected_id:
+        raise EmbedderMismatchError(
+            f"Chroma collection '{collection_name}' uses embedder '{stored_embedder}', "
+            f"which does not match configured embedder '{expected_id}'. "
+            "Never mix embedders in one collection."
+        )
+    return collection
+
+
+def verify_collection_embedder(
+    collection_name: str = "intellidesk_docs",
+    *,
+    client: Any = None,
+    embedding_function: Any = None,
+) -> str:
+    """Verify (or initialize) the production Chroma collection embedder at startup."""
+    chroma_client = client or get_chroma_client()
+    embed_fn = embedding_function or default_embedding_function()
+    get_or_verify_collection(
+        chroma_client,
+        collection_name=collection_name,
+        embedding_function=embed_fn,
     )
+    return get_embedder_id(embed_fn)
+
+
+def _distance_to_score(distance: float | None, metric: str) -> float | None:
+    """Map a Chroma distance to a bounded [0, 1] similarity score."""
+    if distance is None:
+        return None
+    dist = float(distance)
+    if metric == "cosine":
+        return round(max(0.0, min(1.0, 1.0 - dist)), 4)
+    return round(1.0 / (1.0 + max(0.0, dist)), 4)
 
 
 def sanitize_extracted_text(text: str) -> str:
@@ -202,9 +302,17 @@ def chunk_text(
     return chunks
 
 
-def extract_pdf_pages(pdf_path: Path) -> list[tuple[int, str]]:
+def extract_pdf_pages(
+    pdf_path: Path,
+    *,
+    max_pages: int | None = None,
+) -> list[tuple[int, str]]:
     """Extract and sanitize (1-indexed page_number, text) pairs from a PDF file."""
     reader = PdfReader(str(pdf_path))
+    if max_pages is not None and len(reader.pages) > max_pages:
+        raise PDFPageLimitError(
+            f"PDF has {len(reader.pages)} pages, exceeding MAX_PDF_PAGES ({max_pages})."
+        )
     pages: list[tuple[int, str]] = []
     for page_idx, page in enumerate(reader.pages, start=1):
         cleaned = sanitize_extracted_text(page.extract_text() or "")
@@ -218,20 +326,27 @@ def extract_pdf_text(pdf_path: Path) -> str:
     return "\n\n".join(text for _, text in extract_pdf_pages(pdf_path))
 
 
-def ingest_pdf(
+def ingest_pdf_with_stats(
     pdf_path: Path,
     *,
+    doc_id: str | None = None,
+    filename: str | None = None,
+    owner_id: str = "default",
     collection_name: str = "intellidesk_docs",
     client: Any = None,
     embedding_function: Any = None,
     chunk_size: int = CHUNK_SIZE,
     chunk_overlap: int = CHUNK_OVERLAP,
-) -> int:
-    """Extract, chunk per page, and upsert a PDF document into ChromaDB."""
-    pages = extract_pdf_pages(pdf_path)
+    max_pages: int | None = None,
+    batch_size: int = EMBED_BATCH_SIZE,
+) -> tuple[int, int]:
+    """Extract, chunk per page, and batch-upsert a PDF into ChromaDB, returning (pages, chunks)."""
+    pages = extract_pdf_pages(pdf_path, max_pages=max_pages)
     if not pages:
-        return 0
+        return (0, 0)
 
+    resolved_filename = filename or pdf_path.name
+    resolved_doc_id = doc_id or pdf_path.name
     all_chunks: list[str] = []
     metadatas: list[dict[str, Any]] = []
     for page_num, page_text in pages:
@@ -239,7 +354,10 @@ def ingest_pdf(
         for piece in page_chunks:
             metadatas.append(
                 {
-                    "source": pdf_path.name,
+                    "doc_id": resolved_doc_id,
+                    "filename": resolved_filename,
+                    "source": resolved_filename,
+                    "owner_id": owner_id,
                     "page": page_num,
                     "chunk_index": len(all_chunks),
                 }
@@ -247,25 +365,85 @@ def ingest_pdf(
             all_chunks.append(piece)
 
     if not all_chunks:
-        return 0
+        return (len(pages), 0)
 
     chroma_client = client or get_chroma_client()
-    embed_fn = embedding_function or default_embedding_function()
-    collection = chroma_client.get_or_create_collection(
-        name=collection_name,
-        embedding_function=embed_fn,
+    collection = get_or_verify_collection(
+        chroma_client,
+        collection_name=collection_name,
+        embedding_function=embedding_function,
     )
 
-    doc_hash = hashlib.sha256(str(pdf_path).encode("utf-8")).hexdigest()[:12]
+    doc_hash = hashlib.sha256(f"{owner_id}:{resolved_doc_id}".encode("utf-8")).hexdigest()[:12]
     ids = [f"{doc_hash}_{idx}" for idx in range(len(all_chunks))]
-    collection.upsert(ids=ids, documents=all_chunks, metadatas=metadatas)
-    return len(all_chunks)
+    effective_batch = max(1, batch_size)
+    for start in range(0, len(all_chunks), effective_batch):
+        end = start + effective_batch
+        collection.upsert(
+            ids=ids[start:end],
+            documents=all_chunks[start:end],
+            metadatas=metadatas[start:end],
+        )
+    return (len(pages), len(all_chunks))
+
+
+def ingest_pdf(
+    pdf_path: Path,
+    *,
+    doc_id: str | None = None,
+    filename: str | None = None,
+    owner_id: str = "default",
+    collection_name: str = "intellidesk_docs",
+    client: Any = None,
+    embedding_function: Any = None,
+    chunk_size: int = CHUNK_SIZE,
+    chunk_overlap: int = CHUNK_OVERLAP,
+    max_pages: int | None = None,
+    batch_size: int = EMBED_BATCH_SIZE,
+) -> int:
+    """Extract, chunk per page, and upsert a PDF document into ChromaDB."""
+    _, chunks_ingested = ingest_pdf_with_stats(
+        pdf_path,
+        doc_id=doc_id,
+        filename=filename,
+        owner_id=owner_id,
+        collection_name=collection_name,
+        client=client,
+        embedding_function=embedding_function,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        max_pages=max_pages,
+        batch_size=batch_size,
+    )
+    return chunks_ingested
+
+
+def _build_where_filter(
+    owner_id: str | None = None,
+    doc_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """Build a ChromaDB metadata filter for owner_id and optional doc_ids."""
+    conditions: list[dict[str, Any]] = []
+    if owner_id is not None:
+        conditions.append({"owner_id": owner_id})
+    if doc_ids is not None:
+        if len(doc_ids) == 1:
+            conditions.append({"doc_id": doc_ids[0]})
+        else:
+            conditions.append({"doc_id": {"$in": list(doc_ids)}})
+    if not conditions:
+        return None
+    if len(conditions) == 1:
+        return conditions[0]
+    return {"$and": conditions}
 
 
 def retrieve(
     query: str,
     *,
     top_k: int = RETRIEVAL_TOP_K,
+    owner_id: str | None = None,
+    doc_ids: list[str] | None = None,
     collection_name: str = "intellidesk_docs",
     client: Any = None,
     embedding_function: Any = None,
@@ -273,32 +451,120 @@ def retrieve(
     """Retrieve the top-k matching document chunks from ChromaDB."""
     if not query.strip():
         return []
+    if doc_ids is not None and len(doc_ids) == 0:
+        return []
 
     chroma_client = client or get_chroma_client()
-    embed_fn = embedding_function or default_embedding_function()
-    collection = chroma_client.get_or_create_collection(
-        name=collection_name,
-        embedding_function=embed_fn,
+    collection = get_or_verify_collection(
+        chroma_client,
+        collection_name=collection_name,
+        embedding_function=embedding_function,
     )
     count = collection.count()
     if count == 0:
         return []
 
-    results = collection.query(query_texts=[query], n_results=min(top_k, count))
+    where = _build_where_filter(owner_id=owner_id, doc_ids=doc_ids)
+    query_kwargs: dict[str, Any] = {
+        "query_texts": [query],
+        "n_results": min(top_k, count),
+    }
+    if where is not None:
+        query_kwargs["where"] = where
+
+    results = collection.query(**query_kwargs)
     docs = (results.get("documents") or [[]])[0]
     metas = (results.get("metadatas") or [[]])[0]
     distances = (results.get("distances") or [[]])[0]
+    metric = str((collection.metadata or {}).get("hnsw:space", "l2"))
 
     items: list[dict[str, Any]] = []
     for idx, doc in enumerate(docs):
+        raw_distance = distances[idx] if idx < len(distances) else None
         items.append(
             {
                 "text": doc,
                 "metadata": metas[idx] if idx < len(metas) else {},
-                "distance": distances[idx] if idx < len(distances) else None,
+                "distance": raw_distance,
+                "score": _distance_to_score(raw_distance, metric),
+                "distance_metric": metric,
             }
         )
     return items
+
+
+def delete_document_chunks(
+    doc_id: str,
+    *,
+    owner_id: str = "default",
+    collection_name: str = "intellidesk_docs",
+    client: Any = None,
+    embedding_function: Any = None,
+) -> int:
+    """Delete all Chroma chunks belonging to (doc_id, owner_id) and return count removed."""
+    chroma_client = client or get_chroma_client()
+    collection = get_or_verify_collection(
+        chroma_client,
+        collection_name=collection_name,
+        embedding_function=embedding_function,
+    )
+    where = _build_where_filter(owner_id=owner_id, doc_ids=[doc_id])
+    matched = collection.get(where=where, include=[])
+    matched_ids = matched.get("ids") or []
+    if not matched_ids:
+        return 0
+    collection.delete(ids=matched_ids)
+    return len(matched_ids)
+
+
+def list_collection_documents(
+    *,
+    owner_id: str = "default",
+    collection_name: str = "intellidesk_docs",
+    client: Any = None,
+    embedding_function: Any = None,
+) -> dict[str, dict[str, Any]]:
+    """Return {doc_id: {doc_id, filename, pages, chunks}} for the given owner_id."""
+    chroma_client = client or get_chroma_client()
+    collection = get_or_verify_collection(
+        chroma_client,
+        collection_name=collection_name,
+        embedding_function=embedding_function,
+    )
+    if collection.count() == 0:
+        return {}
+    result = collection.get(where={"owner_id": owner_id}, include=["metadatas"])
+    metadatas = result.get("metadatas") or []
+    grouped: dict[str, dict[str, Any]] = {}
+    for meta in metadatas:
+        if not isinstance(meta, dict):
+            continue
+        doc_id = str(meta.get("doc_id") or "")
+        if not doc_id:
+            continue
+        entry = grouped.setdefault(
+            doc_id,
+            {
+                "doc_id": doc_id,
+                "filename": str(meta.get("filename") or meta.get("source") or doc_id),
+                "_pages": set(),
+                "chunks": 0,
+            },
+        )
+        page = meta.get("page")
+        if page is not None:
+            entry["_pages"].add(int(page))
+        entry["chunks"] += 1
+
+    return {
+        doc_id: {
+            "doc_id": info["doc_id"],
+            "filename": info["filename"],
+            "pages": len(info["_pages"]),
+            "chunks": info["chunks"],
+        }
+        for doc_id, info in grouped.items()
+    }
 
 
 def format_untrusted_context(

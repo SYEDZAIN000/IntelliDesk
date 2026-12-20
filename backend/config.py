@@ -28,8 +28,15 @@ LLM_AGENT_MODEL = os.getenv("LLM_AGENT_MODEL", "").strip()
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 OLLAMA_ROUTER_MODEL = os.getenv("OLLAMA_ROUTER_MODEL", "qwen3:1.7b")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:1.7b")
-OLLAMA_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "")  # empty = local offline embedding
+OLLAMA_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "")  # empty = uses DEFAULT_OLLAMA_EMBED_MODEL
 DEFAULT_OLLAMA_EMBED_MODEL = os.getenv("DEFAULT_OLLAMA_EMBED_MODEL", "nomic-embed-text").strip()
+EMBEDDING_BACKEND = os.getenv("EMBEDDING_BACKEND", "ollama").strip().lower()
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "10m").strip()
+OLLAMA_WARMUP_ON_STARTUP = os.getenv("OLLAMA_WARMUP_ON_STARTUP", "true").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
 ROUTER_STRATEGY = os.getenv("ROUTER_STRATEGY", "hybrid").strip().lower()
 EVAL_JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", OLLAMA_MODEL).strip()
 EVAL_ANSWER_MODEL = os.getenv("EVAL_ANSWER_MODEL", OLLAMA_MODEL).strip()
@@ -57,6 +64,8 @@ CHROMA_PERSIST_DIR = str(BASE_DIR / "chroma_data")
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "1000"))
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "200"))
 RETRIEVAL_TOP_K = int(os.getenv("RETRIEVAL_TOP_K", "5"))
+EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "32"))
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "200"))
 
 # ─── Upload Limits ───────────────────────────────────────────────────
 MAX_PDF_SIZE_MB = int(os.getenv("MAX_PDF_SIZE_MB", "20"))
