@@ -40,12 +40,17 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=20_000)
     conversation: list[ConversationMessage] = Field(default_factory=list, max_length=50)
     doc_ids: list[str] | None = None
+    agent: Literal["auto", "pdf_qa", "code_review", "data_analysis", "debate"] = "auto"
 
 
 class ChatResponse(BaseModel):
     response: str
     model: str
     agent: str | None = None
+    route: str | None = None
+    routing_method: str | None = None
+    confidence: float | None = None
+    routing_method_fallback: str | None = None
     trace_id: str | None = None
     sources: list[SourceReference] = Field(default_factory=list)
     answer_stage: str | None = None
@@ -66,6 +71,7 @@ async def chat(
             history,
             owner_id=owner_id,
             doc_ids=request.doc_ids,
+            agent=request.agent,
         )
     except EmbedderMismatchError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -73,6 +79,10 @@ async def chat(
         response=result["response"],
         model=result["model"],
         agent=result["agent"],
+        route=result.get("route"),
+        routing_method=result.get("routing_method"),
+        confidence=result.get("confidence"),
+        routing_method_fallback=result.get("routing_method_fallback"),
         trace_id=result["trace_id"],
         sources=[SourceReference(**src) for src in result.get("sources", [])],
         answer_stage=result.get("answer_stage"),

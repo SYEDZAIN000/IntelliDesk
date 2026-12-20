@@ -3,9 +3,12 @@
 from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict
 
+from backend import config
 from backend.agents.router import DEFAULT_ROUTE, VALID_ROUTES, classify_query_with_usage
 from backend.agents.specialists import run_specialist_agent
+from backend.observability.metrics import metrics_registry
 from backend.observability.tracing import GraphTracer
+from backend.rag.retriever import owner_has_documents
 
 
 class AgentState(TypedDict, total=False):
@@ -15,7 +18,12 @@ class AgentState(TypedDict, total=False):
     conversation: list[dict[str, str]]
     owner_id: str
     doc_ids: list[str] | None
+    agent_override: str
+    has_documents: bool
     route: str
+    routing_method: str
+    confidence: float | None
+    routing_method_fallback: str | None
     response: str
     model: str
     sources: list[dict[str, Any]]
@@ -38,11 +46,42 @@ def _build_compiled_graph(tracer: GraphTracer) -> Any:
 
     async def router_node(state: AgentState) -> dict[str, Any]:
         query = state["query"]
-        return await tracer.trace_node(
+        override = state.get("agent_override", "auto")
+        has_docs = bool(state.get("has_documents", False))
+        if override != "auto" and override in VALID_ROUTES:
+            async def _override_fn() -> dict[str, Any]:
+                return {
+                    "route": override,
+                    "strategy": "override",
+                    "decision_source": "override",
+                    "routing_method": "override",
+                    "confidence": 1.0,
+                    "model": "override",
+                    "provider": "client",
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                }
+
+            res = await tracer.trace_node(
+                "router",
+                {"query": query, "override": override},
+                _override_fn,
+            )
+            metrics_registry.record_routing_method("override")
+            return res
+
+        res = await tracer.trace_node(
             "router",
-            {"query": query},
-            lambda: classify_query_with_usage(query),
+            {"query": query, "has_documents": has_docs},
+            lambda: classify_query_with_usage(
+                query,
+                keep_alive=config.OLLAMA_KEEP_ALIVE,
+                has_documents=has_docs,
+            ),
         )
+        metrics_registry.record_routing_method(str(res.get("routing_method", "llm")))
+        return res
 
     def _make_agent_node(agent_name: str) -> Callable[[AgentState], Awaitable[dict[str, Any]]]:
         async def _node(state: AgentState) -> dict[str, Any]:
@@ -109,9 +148,16 @@ async def run_agent_graph(
     *,
     owner_id: str = "default",
     doc_ids: list[str] | None = None,
+    agent: str = "auto",
+    has_documents: bool | None = None,
     trace_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute the traced LangGraph orchestrator for a user chat turn."""
+    resolved_has_docs = (
+        owner_has_documents(owner_id=owner_id, doc_ids=doc_ids)
+        if has_documents is None
+        else bool(has_documents)
+    )
     tracer = GraphTracer(query=query, **({"trace_id": trace_id} if trace_id else {}))
     graph = _build_compiled_graph(tracer)
     initial_state: AgentState = {
@@ -119,14 +165,21 @@ async def run_agent_graph(
         "conversation": list(conversation or []),
         "owner_id": owner_id,
         "doc_ids": doc_ids,
+        "agent_override": agent,
+        "has_documents": resolved_has_docs,
         "trace_id": tracer.trace_id,
     }
     final_state: AgentState = await graph.ainvoke(initial_state, config={"recursion_limit": 10})
     trace_summary = tracer.finish(output=final_state.get("response", ""))
+    routed = final_state.get("route", DEFAULT_ROUTE)
     return {
         "response": final_state["response"],
         "model": final_state["model"],
-        "agent": final_state.get("route", DEFAULT_ROUTE),
+        "agent": routed,
+        "route": routed,
+        "routing_method": final_state.get("routing_method"),
+        "confidence": final_state.get("confidence"),
+        "routing_method_fallback": final_state.get("routing_method_fallback"),
         "trace_id": tracer.trace_id,
         "sources": final_state.get("sources", []),
         "answer_stage": final_state.get("answer_stage"),

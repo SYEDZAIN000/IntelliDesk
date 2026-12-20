@@ -53,6 +53,10 @@ class _LatencyHistogram:
                 self._bucket_counts[str(int(bound))] += 1
         self._bucket_counts["+Inf"] += 1
 
+    def record_routing_method(self, method: str) -> None:
+        with self._lock:
+            self._router_methods[method] = self._router_methods.get(method, 0) + 1
+
     def snapshot(self) -> dict[str, Any]:
         ordered = sorted(self._values)
         return {
@@ -90,6 +94,12 @@ class MetricsRegistry:
             self._stage1_answers = 0
             self._stage2_escalations = 0
             self._stage2_timeouts = 0
+            self._router_methods: dict[str, int] = {
+                "rule": 0,
+                "knn": 0,
+                "llm": 0,
+                "override": 0,
+            }
 
     def record_http_request(
         self,
@@ -139,6 +149,10 @@ class MetricsRegistry:
             if stage2_timeout:
                 self._stage2_timeouts += 1
 
+    def record_routing_method(self, method: str) -> None:
+        with self._lock:
+            self._router_methods[method] = self._router_methods.get(method, 0) + 1
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
@@ -163,6 +177,7 @@ class MetricsRegistry:
                     "stage2_escalations": self._stage2_escalations,
                     "stage2_timeouts": self._stage2_timeouts,
                 },
+                "router": dict(self._router_methods),
             }
 
 

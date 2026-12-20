@@ -19,6 +19,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.agents.router import build_and_cache_knn_index
 from backend.config import (
     API_KEY,
     CORS_ORIGINS,
@@ -79,6 +80,21 @@ async def _warmup_ollama_models() -> None:
                         "keep_alive": OLLAMA_KEEP_ALIVE,
                     },
                 )
+        try:
+            index = await build_and_cache_knn_index(keep_alive=OLLAMA_KEEP_ALIVE)
+            logger.info(
+                "Router kNN index built and cached",
+                extra={"event": "router_knn_cached", "num_examples": len(index.vectors)},
+            )
+        except Exception as exc:
+            logger.warning(
+                "Router kNN index build failed; hybrid router will fall back to rules + LLM",
+                extra={
+                    "event": "router_knn_unavailable",
+                    "routing_method_fallback": "knn_unavailable",
+                    "error": str(exc),
+                },
+            )
         logger.info(
             "Ollama models warmed up",
             extra={

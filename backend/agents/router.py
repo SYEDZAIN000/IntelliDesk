@@ -1,5 +1,6 @@
 """Intent router supporting baseline, few-shot, embedding-kNN, and hybrid strategies."""
 
+import hashlib
 import json
 import math
 import re
@@ -11,6 +12,9 @@ import httpx
 
 from backend import config
 from backend.llm.provider import OllamaProvider, get_llm_provider
+from backend.observability.logging import get_logger
+
+logger = get_logger("agents.router")
 
 VALID_ROUTES: tuple[str, ...] = ("pdf_qa", "code_review", "data_analysis", "debate")
 VALID_STRATEGIES: tuple[str, ...] = ("baseline", "few_shot", "embedding_knn", "hybrid")
@@ -22,9 +26,46 @@ ROUTER_TRAIN_PATH = (
 )
 
 # Hybrid thresholds calibrated via LOOCV on eval/fixtures/router_train.json only.
-HYBRID_KNN_K = 7
-HYBRID_TOP_SIM_THRESHOLD = 0.55
-HYBRID_MARGIN_THRESHOLD = 0.20
+HYBRID_KNN_K = 5
+HYBRID_TOP_SIM_THRESHOLD = 0.60
+HYBRID_MARGIN_THRESHOLD = 0.10
+
+_CACHED_KNN_INDEX: "EmbeddingRouterIndex | None" = None
+_CACHED_KNN_SOURCE_HASH: str | None = None
+
+
+def router_train_sha256(train_path: Path | None = None) -> str:
+    """Return SHA-256 hex digest of router_train.json."""
+    path = train_path or ROUTER_TRAIN_PATH
+    if not path.exists():
+        return ""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def get_cached_knn_index() -> "EmbeddingRouterIndex | None":
+    """Return the startup-cached EmbeddingRouterIndex if available."""
+    return _CACHED_KNN_INDEX
+
+
+def set_cached_knn_index(
+    index: "EmbeddingRouterIndex | None",
+    source_hash: str | None = None,
+) -> None:
+    """Store or clear the cached EmbeddingRouterIndex."""
+    global _CACHED_KNN_INDEX, _CACHED_KNN_SOURCE_HASH
+    _CACHED_KNN_INDEX = index
+    _CACHED_KNN_SOURCE_HASH = source_hash
+
+
+def get_production_router_config() -> dict[str, Any]:
+    """Return the active production router configuration for train/serve parity checks."""
+    return {
+        "strategy": config.ROUTER_STRATEGY,
+        "knn_k": HYBRID_KNN_K,
+        "top_sim_threshold": HYBRID_TOP_SIM_THRESHOLD,
+        "margin_threshold": HYBRID_MARGIN_THRESHOLD,
+        "train_source_hash": router_train_sha256(),
+    }
 
 _ROUTER_SYSTEM_PROMPT = (
     "You are an intent classifier for IntelliDesk. "
@@ -271,6 +312,37 @@ class EmbeddingRouterIndex:
         }
 
 
+async def build_and_cache_knn_index(
+    *,
+    base_url: str | None = None,
+    embed_model: str | None = None,
+    keep_alive: int | str | None = None,
+    train_path: Path | None = None,
+) -> EmbeddingRouterIndex:
+    """Build EmbeddingRouterIndex from router_train.json and cache it for production use."""
+    path = train_path or ROUTER_TRAIN_PATH
+    items = load_router_train_examples(path)
+    resolved_url = (base_url or config.OLLAMA_BASE_URL).rstrip("/")
+    resolved_model = (
+        embed_model or config.OLLAMA_EMBED_MODEL or config.DEFAULT_OLLAMA_EMBED_MODEL
+    ).strip()
+    index = await EmbeddingRouterIndex.build(
+        base_url=resolved_url,
+        embed_model=resolved_model,
+        train_items=items,
+        keep_alive=keep_alive,
+    )
+    set_cached_knn_index(index, router_train_sha256(path))
+    return index
+
+
+def _apply_doc_aware_preference(route: str, query: str, has_documents: bool) -> tuple[str, bool]:
+    """When documents exist and no explicit debate wording is present, prefer pdf_qa over debate."""
+    if has_documents and route == "debate" and not _DEBATE_WORDING_RE.search(query):
+        return ("pdf_qa", True)
+    return (route, False)
+
+
 async def classify_query_with_usage(
     query: str,
     *,
@@ -284,6 +356,7 @@ async def classify_query_with_usage(
     hybrid_top_sim: float = HYBRID_TOP_SIM_THRESHOLD,
     hybrid_margin: float = HYBRID_MARGIN_THRESHOLD,
     keep_alive: int | str | None = None,
+    has_documents: bool = False,
 ) -> dict[str, Any]:
     """Classify a query using baseline, few_shot, embedding_knn, or hybrid routing."""
     if not query or not query.strip():
@@ -302,6 +375,8 @@ async def classify_query_with_usage(
                 "route": rule_route,
                 "strategy": "hybrid",
                 "decision_source": "rule",
+                "routing_method": "rule",
+                "confidence": 1.0,
                 "model": "rule",
                 "provider": "deterministic",
                 "prompt_tokens": 0,
@@ -309,14 +384,26 @@ async def classify_query_with_usage(
                 "total_tokens": 0,
             }
 
+    routing_method_fallback: str | None = None
     if selected_strategy in {"embedding_knn", "hybrid"}:
-        index = knn_index
+        index = knn_index if knn_index is not None else (
+            get_cached_knn_index() if selected_strategy == "hybrid" else None
+        )
         if index is None and selected_strategy == "embedding_knn":
             index = await EmbeddingRouterIndex.build(
                 base_url=resolved_url,
                 embed_model=embed_model,
                 train_items=train_items,
                 keep_alive=keep_alive,
+            )
+        if index is None and selected_strategy == "hybrid":
+            routing_method_fallback = "knn_unavailable"
+            logger.warning(
+                "Cached kNN router index unavailable; falling back to rules + LLM",
+                extra={
+                    "event": "router_knn_unavailable",
+                    "routing_method_fallback": "knn_unavailable",
+                },
             )
         if index is not None:
             query_vec = (
@@ -331,10 +418,18 @@ async def classify_query_with_usage(
             if selected_strategy == "embedding_knn" or (
                 knn_pred["top_sim"] >= hybrid_top_sim and knn_pred["margin"] >= hybrid_margin
             ):
-                return {
-                    "route": knn_pred["route"],
+                route = knn_pred["route"]
+                doc_aware_applied = False
+                if selected_strategy == "hybrid":
+                    route, doc_aware_applied = _apply_doc_aware_preference(
+                        route, query, has_documents
+                    )
+                result: dict[str, Any] = {
+                    "route": route,
                     "strategy": selected_strategy,
                     "decision_source": "knn",
+                    "routing_method": "knn",
+                    "confidence": knn_pred["top_sim"],
                     "top_sim": knn_pred["top_sim"],
                     "margin": knn_pred["margin"],
                     "model": index.embed_model,
@@ -343,8 +438,12 @@ async def classify_query_with_usage(
                     "completion_tokens": 0,
                     "total_tokens": 0,
                 }
+                if doc_aware_applied:
+                    result["doc_aware_override"] = True
+                return result
             # Unload embed model before Stage 3 LLM fallback to prevent 4GB VRAM OOM.
-            await _unload_ollama_embed_model(resolved_url, index.embed_model)
+            if keep_alive is None:
+                await _unload_ollama_embed_model(resolved_url, index.embed_model)
 
     prompt_strategy = "few_shot" if selected_strategy in {"few_shot", "hybrid"} else "baseline"
     messages = build_router_messages(
@@ -367,16 +466,26 @@ async def classify_query_with_usage(
         timeout=90.0,
     )
     route = parse_route(llm_resp.content)
-    return {
+    doc_aware_applied = False
+    if selected_strategy == "hybrid":
+        route, doc_aware_applied = _apply_doc_aware_preference(route, query, has_documents)
+    result = {
         "route": route,
         "strategy": selected_strategy,
         "decision_source": "llm_fallback" if selected_strategy == "hybrid" else prompt_strategy,
+        "routing_method": "llm",
+        "confidence": None,
         "model": llm_resp.model,
         "provider": llm_resp.provider,
         "prompt_tokens": llm_resp.prompt_tokens,
         "completion_tokens": llm_resp.completion_tokens,
         "total_tokens": llm_resp.total_tokens,
     }
+    if routing_method_fallback:
+        result["routing_method_fallback"] = routing_method_fallback
+    if doc_aware_applied:
+        result["doc_aware_override"] = True
+    return result
 
 
 async def classify_query(
@@ -387,6 +496,7 @@ async def classify_query(
     strategy: str | None = None,
     train_items: list[dict[str, str]] | None = None,
     knn_index: EmbeddingRouterIndex | None = None,
+    has_documents: bool = False,
 ) -> str:
     """Classify a user query into one of the 4 agent routes."""
     result = await classify_query_with_usage(
@@ -396,5 +506,6 @@ async def classify_query(
         strategy=strategy,
         train_items=train_items,
         knn_index=knn_index,
+        has_documents=has_documents,
     )
     return str(result["route"])

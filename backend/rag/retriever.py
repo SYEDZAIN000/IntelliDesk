@@ -451,6 +451,30 @@ def _build_where_filter(
     return {"$and": conditions}
 
 
+def owner_has_documents(
+    owner_id: str = "default",
+    doc_ids: list[str] | None = None,
+    *,
+    collection_name: str = "intellidesk_docs",
+    client: Any = None,
+) -> bool:
+    """Return True if at least one indexed chunk exists for (owner_id, doc_ids)."""
+    if doc_ids is not None and len(doc_ids) == 0:
+        return False
+    if client is None and not Path(_config.CHROMA_PERSIST_DIR).exists():
+        return False
+    chroma_client = client or get_chroma_client()
+    existing_names = {col.name for col in chroma_client.list_collections()}
+    if collection_name not in existing_names:
+        return False
+    col = chroma_client.get_collection(name=collection_name)
+    if col.count() == 0:
+        return False
+    where = _build_where_filter(owner_id=owner_id, doc_ids=doc_ids)
+    matched = col.get(where=where, limit=1, include=[]) if where else col.get(limit=1, include=[])
+    return bool(matched.get("ids"))
+
+
 def retrieve(
     query: str,
     *,
