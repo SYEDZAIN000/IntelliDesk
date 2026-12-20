@@ -2,11 +2,13 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.auth import require_api_key
 from backend.graph.orchestrator import run_agent_graph
+from backend.rag.retriever import EmbedderMismatchError
+from backend.routers.upload import get_owner_id
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -20,11 +22,24 @@ class ConversationMessage(BaseModel):
     content: str = Field(min_length=1, max_length=20_000)
 
 
+class SourceReference(BaseModel):
+    """Citation metadata for a retrieved chunk passed to the answer model."""
+
+    doc_id: str
+    filename: str
+    page: int | None = None
+    score: float | None = None
+    distance: float | None = None
+    distance_metric: str | None = None
+    snippet: str
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     message: str = Field(min_length=1, max_length=20_000)
     conversation: list[ConversationMessage] = Field(default_factory=list, max_length=50)
+    doc_ids: list[str] | None = None
 
 
 class ChatResponse(BaseModel):
@@ -32,16 +47,29 @@ class ChatResponse(BaseModel):
     model: str
     agent: str | None = None
     trace_id: str | None = None
+    sources: list[SourceReference] = Field(default_factory=list)
 
 
 @router.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key)])
-async def chat(request: ChatRequest) -> ChatResponse:
+async def chat(
+    request: ChatRequest,
+    owner_id: str = Depends(get_owner_id),
+) -> ChatResponse:
     """Route the user prompt through LangGraph and return the selected agent response."""
     history = [msg.model_dump() for msg in request.conversation]
-    result = await run_agent_graph(request.message, history)
+    try:
+        result = await run_agent_graph(
+            request.message,
+            history,
+            owner_id=owner_id,
+            doc_ids=request.doc_ids,
+        )
+    except EmbedderMismatchError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return ChatResponse(
         response=result["response"],
         model=result["model"],
         agent=result["agent"],
         trace_id=result["trace_id"],
+        sources=[SourceReference(**src) for src in result.get("sources", [])],
     )

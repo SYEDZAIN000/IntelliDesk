@@ -13,9 +13,12 @@ class AgentState(TypedDict, total=False):
 
     query: str
     conversation: list[dict[str, str]]
+    owner_id: str
+    doc_ids: list[str] | None
     route: str
     response: str
     model: str
+    sources: list[dict[str, Any]]
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
@@ -42,10 +45,18 @@ def _build_compiled_graph(tracer: GraphTracer) -> Any:
         async def _node(state: AgentState) -> dict[str, Any]:
             query = state["query"]
             conversation = state.get("conversation", [])
+            owner_id = state.get("owner_id", "default")
+            doc_ids = state.get("doc_ids")
             return await tracer.trace_node(
                 agent_name,
                 {"query": query, "history_turns": len(conversation)},
-                lambda: run_specialist_agent(agent_name, query, conversation),
+                lambda: run_specialist_agent(
+                    agent_name,
+                    query,
+                    conversation,
+                    owner_id=owner_id,
+                    doc_ids=doc_ids,
+                ),
             )
 
         return _node
@@ -93,6 +104,8 @@ async def run_agent_graph(
     query: str,
     conversation: list[dict[str, str]] | None = None,
     *,
+    owner_id: str = "default",
+    doc_ids: list[str] | None = None,
     trace_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute the traced LangGraph orchestrator for a user chat turn."""
@@ -101,6 +114,8 @@ async def run_agent_graph(
     initial_state: AgentState = {
         "query": query,
         "conversation": list(conversation or []),
+        "owner_id": owner_id,
+        "doc_ids": doc_ids,
         "trace_id": tracer.trace_id,
     }
     final_state: AgentState = await graph.ainvoke(initial_state, config={"recursion_limit": 10})
@@ -110,5 +125,6 @@ async def run_agent_graph(
         "model": final_state["model"],
         "agent": final_state.get("route", DEFAULT_ROUTE),
         "trace_id": tracer.trace_id,
+        "sources": final_state.get("sources", []),
         "trace": trace_summary,
     }
