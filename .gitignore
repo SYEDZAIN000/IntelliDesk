@@ -44,6 +44,7 @@ uploads/*
 !uploads/.gitkeep
 eval/results/ablation_cache/
 eval/fixtures/final_test/
+eval/fixtures/router_realistic/
 
 # OS files
 .DS_Store
