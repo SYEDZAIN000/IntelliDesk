@@ -1,11 +1,17 @@
 """File upload and listing endpoints with validation and sanitization."""
 
+import json
 import re
+import threading
 from pathlib import Path, PurePosixPath
+from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+import httpx
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
+from backend import config
 from backend.auth import require_api_key
 from backend.config import (
     ALLOWED_EXTENSIONS,
@@ -16,11 +22,69 @@ from backend.config import (
     UPLOAD_CHUNK_SIZE,
     UPLOAD_DIR,
 )
+from backend.rag.retriever import (
+    EmbedderMismatchError,
+    PDFPageLimitError,
+    delete_document_chunks,
+    ingest_pdf_with_stats,
+)
 
 router = APIRouter(prefix="/api", tags=["files"])
 
 _TEXT_EXTENSIONS = {".csv", ".txt", ".py", ".js", ".java", ".cpp", ".c", ".go", ".rs"}
 _SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_DOC_ID_RE = re.compile(r"^[0-9a-f]{32}\.[a-z0-9]+$")
+_OWNER_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_INDEX_LOCK = threading.Lock()
+_INDEX_FILENAME = ".documents_index.json"
+
+
+def get_owner_id(
+    x_session_id: str | None = Header(default=None, alias="X-Session-Id"),
+) -> str:
+    """Resolve and validate the caller's owner_id from X-Session-Id (default 'default')."""
+    raw = (x_session_id or "").strip()
+    if not raw:
+        return "default"
+    if not _OWNER_ID_RE.match(raw):
+        raise HTTPException(status_code=400, detail="Invalid X-Session-Id header.")
+    return raw
+
+
+def _load_index(upload_dir: Path) -> dict[str, dict[str, Any]]:
+    index_path = upload_dir / _INDEX_FILENAME
+    if not index_path.exists():
+        return {}
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_index(upload_dir: Path, data: dict[str, dict[str, Any]]) -> None:
+    index_path = upload_dir / _INDEX_FILENAME
+    tmp_index = upload_dir / f".tmp-{uuid4().hex}.json"
+    tmp_index.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp_index.replace(index_path)
+
+
+def _record_document(upload_dir: Path, entry: dict[str, Any]) -> None:
+    with _INDEX_LOCK:
+        index = _load_index(upload_dir)
+        index[entry["doc_id"]] = entry
+        _save_index(upload_dir, index)
+
+
+def _remove_document_record(upload_dir: Path, doc_id: str, owner_id: str) -> dict[str, Any] | None:
+    with _INDEX_LOCK:
+        index = _load_index(upload_dir)
+        entry = index.get(doc_id)
+        if not entry or entry.get("owner_id") != owner_id:
+            return None
+        del index[doc_id]
+        _save_index(upload_dir, index)
+        return entry
 
 
 def sanitize_filename(raw_name: str | None) -> str:
@@ -77,8 +141,11 @@ def _validate_content(extension: str, head: bytes, file_path: Path) -> None:
 
 
 @router.post("/upload", dependencies=[Depends(require_api_key)])
-async def upload(file: UploadFile = File(...)) -> dict[str, str | int]:  # noqa: B008
-    """Validate, stream to disk, and store an allowed upload with a generated name."""
+async def upload(
+    file: UploadFile = File(...),  # noqa: B008
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, str | int]:
+    """Validate, stream to disk, ingest PDFs into ChromaDB, and record document metadata."""
     safe_name = sanitize_filename(file.filename)
     extension = Path(safe_name).suffix.lower()
     if extension not in ALLOWED_EXTENSIONS:
@@ -128,10 +195,63 @@ async def upload(file: UploadFile = File(...)) -> dict[str, str | int]:  # noqa:
             temp_path.unlink(missing_ok=True)
         raise
 
+    pages = 0
+    chunks_ingested = 0
+    if extension == ".pdf":
+        try:
+            pages, chunks_ingested = await run_in_threadpool(
+                ingest_pdf_with_stats,
+                destination,
+                doc_id=stored_name,
+                filename=safe_name,
+                owner_id=owner_id,
+                max_pages=config.MAX_PDF_PAGES,
+            )
+        except PDFPageLimitError as exc:
+            destination.unlink(missing_ok=True)
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except EmbedderMismatchError as exc:
+            destination.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except (httpx.HTTPError, RuntimeError) as exc:
+            destination.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=503,
+                detail=f"Embedding service unavailable while ingesting PDF: {exc}",
+            ) from exc
+
+        if chunks_ingested == 0:
+            destination.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "PDF contains no extractable text "
+                    "(scanned or image-only PDFs are not supported)."
+                ),
+            )
+
+    doc_type = extension.lstrip(".")
+    _record_document(
+        upload_root,
+        {
+            "doc_id": stored_name,
+            "filename": safe_name,
+            "type": doc_type,
+            "owner_id": owner_id,
+            "size": total_bytes,
+            "pages": pages,
+            "chunks": chunks_ingested,
+        },
+    )
+
     return {
+        "doc_id": stored_name,
         "filename": safe_name,
         "stored_name": stored_name,
+        "type": doc_type,
         "size": total_bytes,
+        "pages": pages,
+        "chunks_ingested": chunks_ingested,
     }
 
 
@@ -141,5 +261,62 @@ async def files() -> list[dict[str, str | int]]:
     return [
         {"filename": path.name, "size": path.stat().st_size}
         for path in sorted(UPLOAD_DIR.iterdir())
-        if path.is_file() and not path.name.startswith(".tmp-")
+        if path.is_file() and not path.name.startswith(".tmp-") and path.name != _INDEX_FILENAME
     ]
+
+
+@router.get("/documents", dependencies=[Depends(require_api_key)])
+async def list_documents(owner_id: str = Depends(get_owner_id)) -> dict[str, list[dict[str, Any]]]:
+    """List uploaded documents (PDF and non-PDF) scoped to the caller's owner_id."""
+    upload_root = UPLOAD_DIR.resolve()
+    with _INDEX_LOCK:
+        index = _load_index(upload_root)
+    docs = [
+        {
+            "doc_id": entry["doc_id"],
+            "filename": entry["filename"],
+            "type": entry.get("type", Path(entry["doc_id"]).suffix.lstrip(".")),
+            "size": entry.get("size", 0),
+            "pages": entry.get("pages", 0),
+            "chunks": entry.get("chunks", 0),
+        }
+        for entry in index.values()
+        if entry.get("owner_id") == owner_id
+    ]
+    return {"documents": docs}
+
+
+@router.delete("/documents/{doc_id}", dependencies=[Depends(require_api_key)])
+async def delete_document(
+    doc_id: str,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, Any]:
+    """Validate doc_id, enforce owner_id, and delete Chroma chunks plus the stored file."""
+    if not _DOC_ID_RE.match(doc_id) or Path(doc_id).suffix.lower() not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Invalid document ID format.")
+
+    upload_root = UPLOAD_DIR.resolve()
+    target = (upload_root / doc_id).resolve()
+    if target.parent != upload_root:
+        raise HTTPException(status_code=400, detail="Invalid document path.")
+
+    entry = _remove_document_record(upload_root, doc_id, owner_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    chunks_removed = 0
+    if Path(doc_id).suffix.lower() == ".pdf":
+        chunks_removed = await run_in_threadpool(
+            delete_document_chunks,
+            doc_id,
+            owner_id=owner_id,
+        )
+
+    if target.exists():
+        target.unlink(missing_ok=True)
+
+    return {
+        "deleted": True,
+        "doc_id": doc_id,
+        "chunks_removed": chunks_removed,
+    }
