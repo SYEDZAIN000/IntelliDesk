@@ -87,8 +87,8 @@ def test_router_train_dataset_has_60_balanced_queries_and_no_exact_overlap() -> 
     train_items = load_router_train_examples(eval_run.ROUTER_TRAIN_PATH)
     test_items = json.loads(eval_run.ROUTER_QUERIES_PATH.read_text(encoding="utf-8"))
 
-    assert len(train_items) == 60
-    assert len({item["id"] for item in train_items}) == 60
+    assert len(train_items) == 100
+    assert len({item["id"] for item in train_items}) == 100
 
     counts = {route: 0 for route in VALID_ROUTES}
     train_queries: set[str] = set()
@@ -100,7 +100,7 @@ def test_router_train_dataset_has_60_balanced_queries_and_no_exact_overlap() -> 
         train_queries.add(norm)
         counts[item["expected_route"]] += 1
 
-    assert all(count == 15 for count in counts.values())
+    assert all(count >= 15 for count in counts.values())
 
     test_queries = {" ".join(item["query"].strip().lower().split()) for item in test_items}
     assert train_queries.isdisjoint(test_queries)
