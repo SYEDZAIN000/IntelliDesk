@@ -7,6 +7,7 @@ Run:
     uvicorn backend.main:app --reload --port 8000
 """
 
+import asyncio
 import os
 import sys
 import time
@@ -21,18 +22,28 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.config import (
     API_KEY,
     CORS_ORIGINS,
+    DEFAULT_OLLAMA_EMBED_MODEL,
+    EMBEDDING_BACKEND,
     HOST,
     LANGFUSE_ENABLED,
     LANGFUSE_HOST,
     LOOPBACK_HOSTS,
     OLLAMA_BASE_URL,
+    OLLAMA_EMBED_MODEL,
+    OLLAMA_KEEP_ALIVE,
     OLLAMA_MODEL,
+    OLLAMA_ROUTER_MODEL,
+    OLLAMA_WARMUP_ON_STARTUP,
     PORT,
     UPLOAD_DIR,
 )
 from backend.observability.logging import configure_logging, get_logger
 from backend.observability.metrics import metrics_registry
-from backend.rag.retriever import get_chroma_client
+from backend.rag.retriever import (
+    EmbedderMismatchError,
+    get_chroma_client,
+    verify_collection_embedder,
+)
 from backend.routers import chat, health, metrics, stream, upload
 
 # Fix Windows console encoding for non-ASCII output
@@ -43,6 +54,47 @@ if sys.stdout and hasattr(sys.stdout, "reconfigure"):
 
 configure_logging()
 logger = get_logger("main")
+
+
+async def _warmup_ollama_models() -> None:
+    """Warm up answer, router, and embedding models in the background."""
+    chat_models = [OLLAMA_MODEL]
+    if OLLAMA_ROUTER_MODEL and OLLAMA_ROUTER_MODEL != OLLAMA_MODEL:
+        chat_models.append(OLLAMA_ROUTER_MODEL)
+    embed_model = (OLLAMA_EMBED_MODEL or DEFAULT_OLLAMA_EMBED_MODEL).strip()
+
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            for model_name in chat_models:
+                await client.post(
+                    f"{OLLAMA_BASE_URL}/api/chat",
+                    json={"model": model_name, "messages": [], "keep_alive": OLLAMA_KEEP_ALIVE},
+                )
+            if EMBEDDING_BACKEND == "ollama" and embed_model:
+                await client.post(
+                    f"{OLLAMA_BASE_URL}/api/embed",
+                    json={
+                        "model": embed_model,
+                        "input": ["warmup"],
+                        "keep_alive": OLLAMA_KEEP_ALIVE,
+                    },
+                )
+        logger.info(
+            "Ollama models warmed up",
+            extra={
+                "event": "ollama_warmed",
+                "chat_models": chat_models,
+                "embed_model": embed_model if EMBEDDING_BACKEND == "ollama" else None,
+                "keep_alive": OLLAMA_KEEP_ALIVE,
+            },
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Ollama warmup skipped or failed",
+            extra={"event": "ollama_warmup_warning", "error": str(exc)},
+        )
 
 
 @asynccontextmanager
@@ -102,19 +154,34 @@ async def lifespan(app: FastAPI):
             extra={"event": "ollama_unreachable", "ollama_url": OLLAMA_BASE_URL, "error": str(exc)},
         )
 
-    # Initialize ChromaDB
+    # Initialize ChromaDB and verify embedder consistency
     try:
         client = get_chroma_client()
         collections = client.list_collections()
+        active_embedder = verify_collection_embedder(client=client)
         logger.info(
             "ChromaDB initialized",
-            extra={"event": "chromadb_ready", "collection_count": len(collections)},
+            extra={
+                "event": "chromadb_ready",
+                "collection_count": len(collections),
+                "embedder": active_embedder,
+            },
         )
+    except EmbedderMismatchError as exc:
+        logger.error(
+            "ChromaDB embedder mismatch at startup",
+            extra={"event": "chromadb_embedder_mismatch", "error": str(exc)},
+        )
+        raise
     except Exception as exc:
         logger.warning(
             "ChromaDB initialization warning",
             extra={"event": "chromadb_warning", "error": str(exc)},
         )
+
+    warmup_task: asyncio.Task[None] | None = None
+    if OLLAMA_WARMUP_ON_STARTUP:
+        warmup_task = asyncio.create_task(_warmup_ollama_models())
 
     logger.info(
         "IntelliDesk is ready",
@@ -126,6 +193,11 @@ async def lifespan(app: FastAPI):
     )
 
     yield
+
+    if warmup_task is not None and not warmup_task.done():
+        warmup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await warmup_task
 
     logger.info("IntelliDesk shutting down", extra={"event": "shutdown"})
 

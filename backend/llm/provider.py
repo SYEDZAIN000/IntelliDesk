@@ -105,6 +105,14 @@ class OllamaProvider(LLMProvider):
                 status_code=502,
                 detail=f"Ollama returned HTTP {exc.response.status_code}.",
             ) from exc
+        except httpx.TimeoutException as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Ollama request timed out (the model may still be warming up). "
+                    "Please retry in a few seconds."
+                ),
+            ) from exc
         except (httpx.RequestError, ValueError) as exc:
             raise HTTPException(
                 status_code=503,
