@@ -212,35 +212,35 @@ def get_or_verify_collection(
     """Get or create a Chroma collection while enforcing embedder consistency."""
     embed_fn = embedding_function or default_embedding_function()
     expected_id = get_embedder_id(embed_fn)
-    try:
-        collection = chroma_client.get_collection(
-            name=collection_name,
-            embedding_function=embed_fn,
-        )
-    except Exception:
+    existing_names = {col.name for col in chroma_client.list_collections()}
+    if collection_name not in existing_names:
         return chroma_client.create_collection(
             name=collection_name,
             embedding_function=embed_fn,
             metadata={"embedder": expected_id, "hnsw:space": "cosine"},
         )
 
-    meta = dict(collection.metadata or {})
+    meta_col = chroma_client.get_collection(name=collection_name)
+    meta = dict(meta_col.metadata or {})
     stored_embedder = meta.get("embedder")
     if stored_embedder is None:
-        if collection.count() > 0:
+        if meta_col.count() > 0:
             raise EmbedderMismatchError(
-                f"Chroma collection '{collection_name}' contains {collection.count()} chunks "
+                f"Chroma collection '{collection_name}' contains {meta_col.count()} chunks "
                 f"with no recorded embedder metadata; refusing to mix with '{expected_id}'."
             )
         meta["embedder"] = expected_id
-        collection.modify(metadata=meta)
+        meta_col.modify(metadata=meta)
     elif stored_embedder != expected_id:
         raise EmbedderMismatchError(
             f"Chroma collection '{collection_name}' uses embedder '{stored_embedder}', "
             f"which does not match configured embedder '{expected_id}'. "
             "Never mix embedders in one collection."
         )
-    return collection
+    return chroma_client.get_collection(
+        name=collection_name,
+        embedding_function=embed_fn,
+    )
 
 
 def verify_collection_embedder(

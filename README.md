@@ -8,8 +8,19 @@ Copy `.env.example` to `.env` if overriding defaults:
 
 - `OLLAMA_BASE_URL=http://127.0.0.1:11434`
 - `OLLAMA_MODEL=qwen3:1.7b`, `OLLAMA_ROUTER_MODEL=qwen3:1.7b`
-- `DEFAULT_OLLAMA_EMBED_MODEL=nomic-embed-text`
+- `EMBEDDING_BACKEND=ollama`, `DEFAULT_OLLAMA_EMBED_MODEL=nomic-embed-text` (`hash` only as explicit fallback)
+- `OLLAMA_KEEP_ALIVE=10m`, `OLLAMA_WARMUP_ON_STARTUP=true`, `MAX_PDF_PAGES=200`
 - `ROUTER_STRATEGY=hybrid` (`baseline`, `few_shot`, `embedding_knn`, `hybrid`)
+
+## Documents, Scoping, and Citations
+
+- `POST /api/upload` validates files, ingests PDFs into ChromaDB in a background threadpool, and returns `doc_id`, `pages`, and `chunks_ingested` (image-only/empty PDFs return `422`; exceeding `MAX_PDF_PAGES` returns `413`).
+- `GET /api/documents` lists all uploaded files (PDF and non-PDF with `type` and `pages`/`chunks`), and `DELETE /api/documents/{doc_id}` removes both Chroma chunks and the stored file.
+- Pass `X-Session-Id` (defaults to `"default"`) to isolate documents per session/owner, and optional `doc_ids` on `POST /api/chat` to scope retrieval.
+- `ChatResponse.sources` (and `/api/chat/stream`'s final SSE `done` event) return `doc_id`, `filename`, `page`, `score`, `distance`, `distance_metric`, and `snippet`:
+  - For `cosine` collections (default): `score = clamp(1.0 - distance, 0.0, 1.0)`.
+  - For `l2` / `ip` collections: `score = 1.0 / (1.0 + max(0.0, distance))`.
+- Run a live end-to-end check against a running server with `python scripts/smoke.py`.
 
 See [docs/MCP.md](docs/MCP.md) for provider tiering and MCP server usage.
 
