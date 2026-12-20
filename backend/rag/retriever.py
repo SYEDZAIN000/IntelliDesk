@@ -237,10 +237,23 @@ def get_or_verify_collection(
             f"which does not match configured embedder '{expected_id}'. "
             "Never mix embedders in one collection."
         )
-    return chroma_client.get_collection(
-        name=collection_name,
-        embedding_function=embed_fn,
-    )
+    try:
+        return chroma_client.get_collection(
+            name=collection_name,
+            embedding_function=embed_fn,
+        )
+    except ValueError as exc:
+        if meta_col.count() == 0:
+            chroma_client.delete_collection(name=collection_name)
+            return chroma_client.create_collection(
+                name=collection_name,
+                embedding_function=embed_fn,
+                metadata={"embedder": expected_id, "hnsw:space": "cosine"},
+            )
+        raise EmbedderMismatchError(
+            f"Chroma collection '{collection_name}' has a conflicting persisted embedder "
+            f"and {meta_col.count()} existing chunks: {exc}"
+        ) from exc
 
 
 def verify_collection_embedder(
