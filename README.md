@@ -23,6 +23,17 @@ Copy `.env.example` to `.env` if overriding defaults:
   - For `l2` / `ip` collections: `score = 1.0 / (1.0 + max(0.0, distance))`.
 - Run a live end-to-end check against a running server with `python scripts/smoke.py`.
 
+## Router
+
+- **Three-stage `hybrid` design:**
+  1. **Deterministic rules** (`code` fences/extensions -> `code_review`, tabular extensions -> `data_analysis`, `.pdf` -> `pdf_qa`, explicit `pros and cons`/`trade-offs`/`compare ... vs ...` -> `debate`).
+  2. **Embedding kNN** (`nomic-embed-text` cosine-weighted top-k over `eval/fixtures/router_train.json`, cached at startup).
+  3. **Few-shot LLM fallback** (`qwen3:1.7b`, balanced 2 examples/class) with a document-aware preference: when `has_documents=True` and no strong rule fires, `pdf_qa` is preferred over `debate` unless explicit debate wording is present.
+- **Threshold calibration:** Chosen via LOOCV on `eval/fixtures/router_train.json` only (100 queries), maximizing kNN-accepted queries subject to a 95% Wilson lower bound >= `0.80` (`K=5`, `top_sim=0.45`, `margin=0.15`; 50 accepted at `0.9200` accuracy, Wilson CI `[0.8116, 0.9685]`).
+- **Held-out results (`eval/fixtures/router_queries.json`, 40 queries):** `baseline` `0.5500 [0.398, 0.693]` (22/40), `few_shot` `0.9750 [0.871, 0.996]` (39/40), `embedding_knn` `1.0000 [0.912, 1.000]` (40/40), `hybrid` `1.0000 [0.912, 1.000]` (40/40). *(Note: this held-out set was evaluated several times across runs without tuning on it.)*
+- **Server-path latency:** With `ROUTER_UNLOAD_BETWEEN_STAGES=false` and `OLLAMA_KEEP_ALIVE=10m`, both `nomic-embed-text` (336 MB) and `qwen3:1.7b` (1.7 GB) stay loaded at 100% GPU (~2.04 GB total VRAM); 30 consecutive server-path routing calls measured `p50 = 1249.06 ms`, `p95 = 2164.21 ms`.
+- **Known limits:** The 40-query held-out set contains clean, well-formed queries; evaluation on noisy/ambiguous real-world queries (`eval/fixtures/router_realistic/`, via `python -m eval.router_realistic`) is pending.
+
 See [docs/MCP.md](docs/MCP.md) for provider tiering and MCP server usage.
 
 ## Evaluation Suite
