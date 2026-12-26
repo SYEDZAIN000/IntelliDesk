@@ -68,6 +68,9 @@ EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "32"))
 MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "200"))
 ANSWER_STRATEGY = os.getenv("ANSWER_STRATEGY", "baseline").strip().lower()
 CASCADE_STAGE2_TIMEOUT = float(os.getenv("CASCADE_STAGE2_TIMEOUT", "60.0"))
+ROUTER_UNLOAD_BETWEEN_STAGES = (
+    os.getenv("ROUTER_UNLOAD_BETWEEN_STAGES", "false").strip().lower() in {"1", "true", "yes"}
+)
 
 # ─── Upload Limits ───────────────────────────────────────────────────
 MAX_PDF_SIZE_MB = int(os.getenv("MAX_PDF_SIZE_MB", "20"))

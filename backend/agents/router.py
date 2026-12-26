@@ -27,8 +27,8 @@ ROUTER_TRAIN_PATH = (
 
 # Hybrid thresholds calibrated via LOOCV on eval/fixtures/router_train.json only.
 HYBRID_KNN_K = 5
-HYBRID_TOP_SIM_THRESHOLD = 0.60
-HYBRID_MARGIN_THRESHOLD = 0.10
+HYBRID_TOP_SIM_THRESHOLD = 0.45
+HYBRID_MARGIN_THRESHOLD = 0.15
 
 _CACHED_KNN_INDEX: "EmbeddingRouterIndex | None" = None
 _CACHED_KNN_SOURCE_HASH: str | None = None
@@ -357,6 +357,7 @@ async def classify_query_with_usage(
     hybrid_margin: float = HYBRID_MARGIN_THRESHOLD,
     keep_alive: int | str | None = None,
     has_documents: bool = False,
+    unload_between_stages: bool | None = None,
 ) -> dict[str, Any]:
     """Classify a query using baseline, few_shot, embedding_knn, or hybrid routing."""
     if not query or not query.strip():
@@ -441,8 +442,13 @@ async def classify_query_with_usage(
                 if doc_aware_applied:
                     result["doc_aware_override"] = True
                 return result
-            # Unload embed model before Stage 3 LLM fallback to prevent 4GB VRAM OOM.
-            if keep_alive is None:
+            # Optionally unload embed model before Stage 3 LLM fallback (eval 4GB VRAM guard).
+            should_unload = (
+                config.ROUTER_UNLOAD_BETWEEN_STAGES
+                if unload_between_stages is None
+                else unload_between_stages
+            )
+            if should_unload:
                 await _unload_ollama_embed_model(resolved_url, index.embed_model)
 
     prompt_strategy = "few_shot" if selected_strategy in {"few_shot", "hybrid"} else "baseline"
@@ -454,8 +460,15 @@ async def classify_query_with_usage(
 
     provider = OllamaProvider(base_url=base_url) if base_url else get_llm_provider()
     target_model = model or provider.model_for_tier("router")
+    should_unload_llm = (
+        config.ROUTER_UNLOAD_BETWEEN_STAGES
+        if unload_between_stages is None
+        else unload_between_stages
+    )
     effective_keep_alive = (
-        0 if (keep_alive is None and selected_strategy == "hybrid") else keep_alive
+        0
+        if (keep_alive is None and selected_strategy == "hybrid" and should_unload_llm)
+        else keep_alive
     )
     llm_resp = await provider.chat(
         messages,

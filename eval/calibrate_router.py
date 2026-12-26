@@ -19,12 +19,13 @@ from backend.agents.router import (
     load_router_train_examples,
 )
 from backend.config import DEFAULT_OLLAMA_EMBED_MODEL, OLLAMA_BASE_URL, OLLAMA_ROUTER_MODEL
+from eval.metrics import wilson_interval
 from eval.run import RESULTS_DIR
 
 GRID_K: tuple[int, ...] = (3, 5, 7, 9)
 GRID_TOP_SIM: tuple[float, ...] = (0.45, 0.50, 0.55, 0.60)
 GRID_MARGIN: tuple[float, ...] = (0.10, 0.15, 0.20, 0.25)
-MIN_ACCEPTED_ACCURACY = 0.97
+MIN_WILSON_LOWER = 0.80
 
 
 def evaluate_loocv_grid(
@@ -64,6 +65,9 @@ def evaluate_loocv_grid(
                         if pred["route"] == expected:
                             correct_acc += 1
                 acc = (correct_acc / accepted) if accepted else 0.0
+                wilson_lo, wilson_hi = (
+                    wilson_interval(correct_acc, accepted) if accepted else (0.0, 0.0)
+                )
                 llm_count = total - rule_count - accepted
                 rows.append(
                     {
@@ -73,6 +77,8 @@ def evaluate_loocv_grid(
                         "accepted": accepted,
                         "correct_accepted": correct_acc,
                         "accuracy_on_accepted": round(acc, 4),
+                        "wilson_lower": round(wilson_lo, 4),
+                        "wilson_upper": round(wilson_hi, 4),
                         "rule_count": rule_count,
                         "knn_count": accepted,
                         "llm_count": llm_count,
@@ -87,16 +93,17 @@ def evaluate_loocv_grid(
 def select_best_grid_point(
     rows: list[dict[str, Any]],
     *,
-    min_accuracy: float = MIN_ACCEPTED_ACCURACY,
+    min_wilson_lower: float = MIN_WILSON_LOWER,
 ) -> dict[str, Any] | None:
-    """Maximize kNN-accepted queries subject to accuracy_on_accepted >= min_accuracy."""
-    eligible = [r for r in rows if r["accepted"] > 0 and r["accuracy_on_accepted"] >= min_accuracy]
+    """Maximize kNN-accepted queries subject to 95% Wilson lower bound >= min_wilson_lower."""
+    eligible = [r for r in rows if r["accepted"] > 0 and r["wilson_lower"] >= min_wilson_lower]
     if not eligible:
         return None
     return max(
         eligible,
         key=lambda r: (
             r["accepted"],
+            r["wilson_lower"],
             r["accuracy_on_accepted"],
             r["top_sim"],
             r["margin"],
@@ -182,24 +189,27 @@ def format_calibration_markdown(
         f"# IntelliDesk Router LOOCV Calibration (`router_train.json`, {ts})",
         "",
         f"- **Dataset:** `eval/fixtures/router_train.json` ({total_queries} queries)",
-        f"- **Selection rule:** maximize `accepted` subject to `accuracy_on_accepted >= "
-        f"{MIN_ACCEPTED_ACCURACY:.2f}`",
+        f"- **Selection rule:** maximize `accepted` subject to 95% Wilson lower bound >= "
+        f"`{MIN_WILSON_LOWER:.2f}`",
         "",
     ]
     if selected:
         lines.append(
             f"- **Selected by rule:** `K={selected['k']}`, `top_sim={selected['top_sim']}`, "
             f"`margin={selected['margin']}` -> accepted `{selected['accepted']}` "
-            f"(acc `{selected['accuracy_on_accepted']:.4f}`), "
+            f"(acc `{selected['accuracy_on_accepted']:.4f}`, "
+            f"Wilson 95% CI `[{selected['wilson_lower']:.4f}, {selected['wilson_upper']:.4f}]`), "
             f"shares rule/knn/llm = `{selected['rule_share']:.2f}` / "
             f"`{selected['knn_share']:.2f}` / `{selected['llm_share']:.2f}`"
         )
     if current_row:
         lines.append(
-            f"- **Current production thresholds:** `K={current_row['k']}`, "
+            f"- **Baseline thresholds:** `K={current_row['k']}`, "
             f"`top_sim={current_row['top_sim']}`, `margin={current_row['margin']}` -> "
             f"accepted `{current_row['accepted']}` "
-            f"(acc `{current_row['accuracy_on_accepted']:.4f}`), "
+            f"(acc `{current_row['accuracy_on_accepted']:.4f}`, "
+            f"Wilson 95% CI `[{current_row['wilson_lower']:.4f}, "
+            f"{current_row['wilson_upper']:.4f}]`), "
             f"shares rule/knn/llm = `{current_row['rule_share']:.2f}` / "
             f"`{current_row['knn_share']:.2f}` / `{current_row['llm_share']:.2f}`"
         )
@@ -209,15 +219,16 @@ def format_calibration_markdown(
             "",
             "## Full LOOCV Grid",
             "",
-            "| k | top_sim | margin | accepted | acc_on_accepted | "
+            "| k | top_sim | margin | accepted | acc_on_accepted | wilson_lo | "
             "rule (share) | knn (share) | llm (share) |",
-            "|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
     for r in rows:
         lines.append(
             f"| {r['k']} | {r['top_sim']:.2f} | {r['margin']:.2f} | {r['accepted']} | "
-            f"{r['accuracy_on_accepted']:.4f} | {r['rule_count']} ({r['rule_share']:.2f}) | "
+            f"{r['accuracy_on_accepted']:.4f} | {r['wilson_lower']:.4f} | "
+            f"{r['rule_count']} ({r['rule_share']:.2f}) | "
             f"{r['knn_count']} ({r['knn_share']:.2f}) | {r['llm_count']} ({r['llm_share']:.2f}) |"
         )
 

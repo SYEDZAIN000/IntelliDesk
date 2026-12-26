@@ -228,9 +228,10 @@ def test_chat_and_stream_include_routing_metadata(
 def test_production_router_config_matches_eval_config() -> None:
     prod_cfg = intent_router.get_production_router_config()
     assert prod_cfg["strategy"] == config.ROUTER_STRATEGY
-    assert prod_cfg["knn_k"] == intent_router.HYBRID_KNN_K
-    assert prod_cfg["top_sim_threshold"] == intent_router.HYBRID_TOP_SIM_THRESHOLD
-    assert prod_cfg["margin_threshold"] == intent_router.HYBRID_MARGIN_THRESHOLD
+    assert prod_cfg["knn_k"] == 5
+    assert prod_cfg["top_sim_threshold"] == 0.45
+    assert prod_cfg["margin_threshold"] == 0.15
+    assert config.ROUTER_UNLOAD_BETWEEN_STAGES is False
     assert prod_cfg["train_source_hash"] == intent_router.router_train_sha256()
     assert len(prod_cfg["train_source_hash"]) == 64
 

@@ -1099,6 +1099,7 @@ async def _evaluate_single_router(
                 train_items=train_items,
                 knn_index=knn_index,
                 embed_model=embed_model,
+                unload_between_stages=True,
             )
         except (HTTPException, httpx.HTTPError, ValueError, RuntimeError) as exc:
             err_msg = str(exc.detail if isinstance(exc, HTTPException) else exc)
@@ -1144,6 +1145,7 @@ async def _evaluate_single_router(
                 knn_index=knn_index,
                 embed_model=embed_model,
                 keep_alive=0,
+                unload_between_stages=True,
             )
         except (HTTPException, httpx.HTTPError, ValueError, RuntimeError):
             break
